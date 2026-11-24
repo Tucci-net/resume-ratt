@@ -1,0 +1,10 @@
+schemaVersion: 1
+sources:
+  - id: new-relic
+    companyName: New Relic
+    providerId: greenhouse
+    boardId: newrelic
+    careersUrl: https://newrelic.com/careers
+    enabled: true
+    priority: normal
+    tags: []

@@ -32,8 +32,8 @@ export default defineConfig({
   },
   webServer: {
     command: useDevelopmentServer
-      ? "NODE_ENV=development pnpm dev --hostname 127.0.0.1 --port 3219"
-      : "NODE_ENV=production pnpm build && NODE_ENV=production pnpm start --hostname 127.0.0.1 --port 3219",
+      ? "pnpm dev --hostname 127.0.0.1 --port 3219"
+      : "pnpm build && pnpm start --hostname 127.0.0.1 --port 3219",
     url: "http://127.0.0.1:3219",
     reuseExistingServer: false,
     timeout: 300_000,

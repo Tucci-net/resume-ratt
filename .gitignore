@@ -36,6 +36,7 @@ pnpm-debug.log*
 next-env.d.ts
 
 /generated/prisma
+/.resume-ratt-data/
 
 .vercel
 .env*
