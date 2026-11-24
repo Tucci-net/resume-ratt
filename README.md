@@ -4,7 +4,7 @@ Resume Ratt provides an editable career profile and a resume editor with a
 live preview and browser-based printing.
 ## Project status
 
-**Current milestone: 0E Echo'**
+**Current milestone: 1A Alpha'**
 ## Roadmap
 
 ### Phase 0 — Foundation
@@ -15,7 +15,7 @@ live preview and browser-based printing.
 - [x] **0E Echo** — Full Resume Lifecycle implementation, Clean PDF Rendering
 
 ### Phase 1 — Evidence & Portability
-- [ ] **1A Alpha** — Evidence records, provenance, verification states
+- [x] **1A Alpha** — Evidence records, provenance, verification states
 - [ ] **1B Bravo** — Approved wording variants and artifact references
 - [ ] **1C Charlie** — Resume and career-data exports
 - [ ] **1D Delta** — Round-trip and evidence/export hardening
@@ -104,8 +104,8 @@ live preview and browser-based printing.
   Generated terms remain proposed until explicitly approved; approved and seed
   terms appear in a deterministic, provider-neutral query plan.
 - Provider recommendations use only the configured catalog metadata.
-  Search adapters, external requests, scraping, job ingestion, and scoring are
-  not implemented.
+  The local Job Discovery inbox separately supports configured Greenhouse and
+  Lever public boards. It does not crawl the web or submit applications.
 - Typography settings include a curated Google Fonts list and browser-local
   TrueType font uploads. Only the selected Google Font is requested; uploaded
   font files are not sent to the server.
@@ -227,6 +227,56 @@ recommendations explain their rationale and can report available, recommended,
 disabled, unsupported, or requires-configuration states. They do not contact
 providers. The planned query preview is not evidence that a search has run and
 does not display job counts.
+
+## Job Discovery (local development)
+
+The provider catalog describes provider types; `data/job-sources.yaml` is the
+separate list of employer boards to monitor. It starts empty. For example, to
+opt in to a Greenhouse board, add a source:
+
+```yaml
+schemaVersion: 1
+sources:
+  - id: stripe-greenhouse
+    companyName: Stripe
+    providerId: greenhouse
+    boardId: stripe
+    careersUrl: https://stripe.com/jobs
+    enabled: true
+    priority: normal
+    tags: []
+```
+
+Use the public board token as `boardId`; Lever boards use `providerId: lever`.
+Ashby can be configured but is not implemented and reports a failed refresh.
+Only explicitly enabled boards are contacted when **Refresh Jobs** is clicked.
+Requests go to the providers' public APIs, not to the configured careers URL;
+no profile or resume data is sent. Configure only boards you intend to watch.
+
+The discovery inbox stores jobs and refresh state in
+`.resume-ratt-data/jobs.json` (ignored by Git). Set `JOB_DISCOVERY_DIRECTORY`
+to change the local storage directory, and `JOB_DISCOVERY_SOURCES_FILE` to
+select a different YAML source list. Treat the job store as user data and back
+it up if needed. The storage and endpoints are local-development-only; they
+are not a multi-user or durable Vercel solution. Source IDs must remain tied
+to the same board: use a new ID when changing providers or board tokens.
+
+Successful complete refreshes update `lastSeenAt` and mark missing postings
+as possibly closed. Failed, malformed, incomplete, or partially paginated
+responses never close jobs. Reappearing jobs regain their previous status.
+Refresh status and errors are shown per source, and users may save or dismiss
+jobs. Explicit exclusions are retained and displayed as suppressed rather
+than deleted.
+
+Matching is a deliberately simple, explainable classification—not a validated
+fit score. It uses active titles, approved role-family labels, skills,
+responsibilities, and location preferences from the existing SearchProfile.
+It suppresses explicit rejected titles, negative keywords, excluded locations
+or industries, unambiguous title seniority conflicts, and structured annual
+compensation below the configured minimum. Missing or ambiguous fields are
+not treated as proof of a mismatch. Industry and compensation exclusions
+apply only when a source supplies compatible structured values; preferences
+alone are not hard geography restrictions.
 
 ## Validation
 
