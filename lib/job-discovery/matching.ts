@@ -12,7 +12,7 @@ function normalized(value: string): string {
   return value.toLowerCase().replace(/<[^>]*>/g, " ").replace(/[^\p{L}\p{N}+#.]+/gu, " ").trim().replace(/\s+/g, " ");
 }
 
-function hasPhrase(text: string, phrase: string): boolean {
+export function hasPhrase(text: string, phrase: string): boolean {
   const target = normalized(phrase);
   return target.length > 0 && ` ${normalized(text)} `.includes(` ${target} `);
 }
