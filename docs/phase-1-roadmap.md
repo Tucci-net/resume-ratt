@@ -31,9 +31,15 @@ automation system.
   or rewritten.
 - Career Library JSON and Markdown preserve claims, Evidence Records, variants,
   Artifact References, and relationships. Resume Markdown, plain text, JSON,
-  and PDF are presentation exports. Local-only Artifact Reference URIs are
-  labeled non-portable and no local file is uploaded. Resume JSON is not
-  currently accepted by the Resume JSON importer.
+  and PDF are presentation exports. Career Library JSON and Markdown are
+  importable interchange formats. Resume JSON is presentation-only and is not
+  accepted by the Resume JSON importer. Local-only Artifact Reference URIs are
+  labeled non-portable and no local file is uploaded.
+- A versioned local workspace backup exports browser-owned Career Library
+  records, Working Drafts, and Submitted Snapshots. It is read-only and
+  export-only; Career Profile, Search Preferences, Job Discovery data,
+  credentials, and session-only uploaded font files are excluded. Restore is
+  deferred to 1D.
 - Career Profile and Search Preferences are file-backed and separately owned;
   Job Discovery is a local development feature with its own JSON store.
 - Browser-local data is not synchronization, server persistence, or a complete
@@ -117,6 +123,19 @@ portability labels, save/reload, import/export, snapshot provenance, and no
 automatic approval.
 
 ## 1C Charlie — Export Contracts
+
+### Implemented scope
+
+- Resume exports are labeled and tested as presentation-only; hidden sections
+  are excluded, and Markdown is the supported reviewed import path.
+- Career Library JSON and Markdown exports preserve their versioned
+  interchange schema and are accepted by the Career Library importer.
+- The Local Workspace Backup v1 archive contains the declared browser-owned
+  Career Library, Working Draft, and Submitted Snapshot data. Export validates
+  both stores, does not mutate live data, and reports failures without
+  producing a partial archive. Unresolved relationship and unavailable-font
+  warnings are retained in the archive manifest.
+- Restore and archive import are not included in 1C.
 
 ### Target contract
 

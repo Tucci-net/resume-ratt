@@ -939,6 +939,49 @@ test("excludes restricted résumé evidence from the default import selection", 
   });
 });
 
+test("exports a read-only local workspace backup with career data and snapshots", async ({
+  page,
+}) => {
+  const library = await openCareerLibrary(page);
+  await addLibraryItem(library, "experience", "Synthetic backup claim");
+  await page
+    .getByLabel("Target job or application ID")
+    .fill("backup-test-application");
+  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.waitForFunction(() => {
+    const raw = localStorage.getItem("resume-ratt:drafts");
+    return raw && JSON.parse(raw).snapshots.length === 1;
+  });
+  const before = await page.evaluate(() => ({
+    careerLibrary: localStorage.getItem("resume-ratt:career-library"),
+    drafts: localStorage.getItem("resume-ratt:drafts"),
+  }));
+
+  const downloadPromise = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Export Local Workspace Backup" })
+    .click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe(
+    "resume-ratt-local-workspace-v1.json",
+  );
+  const backup = JSON.parse(await readFile((await download.path())!, "utf8"));
+  expect(backup.data.careerLibrary.items).toHaveLength(1);
+  expect(backup.data.careerLibrary.items[0].canonicalText).toBe(
+    "Synthetic backup claim",
+  );
+  expect(backup.data.resumeDrafts.snapshots).toHaveLength(1);
+  expect(backup.data.resumeDrafts.snapshots[0].targetApplicationId).toBe(
+    "backup-test-application",
+  );
+  expect(
+    await page.evaluate(() => ({
+      careerLibrary: localStorage.getItem("resume-ratt:career-library"),
+      drafts: localStorage.getItem("resume-ratt:drafts"),
+    })),
+  ).toEqual(before);
+});
+
 async function openCareerLibrary(
   page: import("@playwright/test").Page,
 ) {

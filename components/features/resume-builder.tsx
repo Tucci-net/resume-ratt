@@ -55,6 +55,7 @@ import {
   serializeResumeMarkdown,
   serializeResumePlainText,
 } from "@/lib/resume/export";
+import { serializeLocalWorkspaceBackup } from "@/lib/workspace-backup";
 
 type UploadedFont = ResumeFontOption & {
   fontFace: FontFace;
@@ -95,6 +96,7 @@ export function ResumeBuilder() {
   const uploadedFontsRef = useRef<UploadedFont[]>([]);
   const [fontError, setFontError] = useState("");
   const [isUploadingFont, setIsUploadingFont] = useState(false);
+  const [backupError, setBackupError] = useState("");
   const [targetApplicationId, setTargetApplicationId] = useState("");
   const [snapshotError, setSnapshotError] = useState("");
   const [exportError, setExportError] = useState("");
@@ -282,6 +284,36 @@ export function ResumeBuilder() {
 
   function saveResume() {
     saveNow();
+  }
+
+  function exportLocalWorkspaceBackup() {
+    try {
+      if (recoveryRequired || careerLibrary.recoveryRequired) {
+        throw new Error(
+          "The local workspace backup could not be created because saved data needs recovery. Existing browser data was preserved.",
+        );
+      }
+      const serialized = serializeLocalWorkspaceBackup(
+        {
+          version: 3,
+          items: careerLibrary.items,
+          evidenceRecords: careerLibrary.evidenceRecords,
+          artifactReferences: careerLibrary.artifactReferences,
+        },
+        store,
+      );
+      downloadFile(
+        new Blob([serialized], { type: "application/json;charset=utf-8" }),
+        "resume-ratt-local-workspace-v1.json",
+      );
+      setBackupError("");
+    } catch (error) {
+      setBackupError(
+        error instanceof Error
+          ? error.message
+          : "The local workspace backup could not be created.",
+      );
+    }
   }
 
   async function exportResume(
@@ -484,7 +516,8 @@ export function ResumeBuilder() {
           >
             <h2 className="font-semibold">Export Resume</h2>
             <p className="mt-1 text-xs text-neutral-500">
-              Downloads the selected Working Draft presentation only.
+              Presentation downloads for the selected Working Draft only.
+              Markdown can be re-imported for review; JSON is not a backup.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button
@@ -585,6 +618,32 @@ export function ResumeBuilder() {
             </button>
           </section>
         </div>
+        <section
+          aria-label="Local Workspace Backup"
+          className="mt-4 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+        >
+          <h2 className="font-semibold">Local Workspace Backup</h2>
+          <p className="mt-1 text-xs text-neutral-500">
+            Export Career Library data, Working Drafts, and Submitted Snapshots
+            as a versioned JSON archive. It excludes Career Profile, Search
+            Preferences, Job Discovery data, credentials, and uploaded font
+            files. Restore is not available yet.
+          </p>
+          <button
+            type="button"
+            onClick={exportLocalWorkspaceBackup}
+            disabled={!isLoaded || !careerLibrary.isLoaded}
+            className="mt-3 inline-flex items-center gap-2 rounded-md border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50 dark:border-neutral-700"
+          >
+            <Download className="h-4 w-4" />
+            Export Local Workspace Backup
+          </button>
+          {backupError && (
+            <p role="alert" className="mt-2 text-sm text-red-600">
+              {backupError}
+            </p>
+          )}
+        </section>
         {exportError && (
           <p role="alert" className="mt-2 text-sm text-red-600">
             {exportError}
