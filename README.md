@@ -4,7 +4,7 @@ Resume Ratt provides an editable career profile and a resume editor with a
 live preview and browser-based printing.
 ## Project status
 
-**Current milestone: 1A Alphaz'**
+**Current milestone: Phase 1 acceptance and evidence foundation**
 ## Roadmap
 
 ### Phase 0 — Foundation
@@ -15,10 +15,14 @@ live preview and browser-based printing.
 - [x] **0E Echo** — Full Resume Lifecycle implementation, Clean PDF Rendering
 
 ### Phase 1 — Evidence & Portability
-- [x] **1A Alpha** — Evidence records, provenance, verification states
-- [x] **1B Bravo** — Approved wording variants and artifact references
+- [ ] **1A Alpha** — Evidence records, provenance, verification states
+- [ ] **1B Bravo** — Approved wording variants and artifact references
 - [ ] **1C Charlie** — Resume and career-data exports
 - [ ] **1D Delta** — Round-trip and evidence/export hardening
+
+See [Phase 1 acceptance criteria](./docs/phase-1-roadmap.md) for the current
+contracts, scope, and milestone validation requirements. Phase 1 does not
+include Saved Job → Tailored Draft functionality.
 
 ### Phase 2 — Job Ingestion
 - [ ] **2A Alpha** — Pasted job descriptions

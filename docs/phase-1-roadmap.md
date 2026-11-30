@@ -1,0 +1,186 @@
+# Phase 1 — Evidence and Portability
+
+This roadmap defines the acceptance contract for Phase 1. It is intentionally
+separate from Job Discovery and future job-specific tailoring. Phase 1 will
+make existing Career Library claims, resume drafts, snapshots, and exports
+traceable and portable without changing the product into an application
+automation system.
+
+## Current verified contracts
+
+- `CareerLibraryItem` is stored in the browser under
+  `resume-ratt:career-library`. It currently has canonical text, an optional
+  free-text source, a claim-level verification status, and wording variants.
+  There is no separate Evidence Record or Artifact Reference collection yet.
+- `ResumeLibraryReference` stores a stable Career Library item ID and a
+  presentation copy. Its `evidenceIds` are optional and insertion currently
+  initializes them empty.
+- Working Drafts and Submitted Snapshots share the versioned
+  `resume-ratt:drafts` store. Snapshots are deep-cloned and frozen when created;
+  existing snapshots are historical records and are never rewritten by these
+  milestones.
+- Career Library JSON and Markdown are item interchange formats. Resume
+  Markdown, plain text, JSON, and PDF are presentation exports. Resume JSON
+  is not currently accepted by the Resume JSON importer.
+- Career Profile and Search Preferences are file-backed and separately owned;
+  Job Discovery is a local development feature with its own JSON store.
+- Browser-local data is not synchronization, server persistence, or a complete
+  backup. A browser font upload is session-only and is not included in the
+  current draft store.
+
+These current behaviors are implemented in `lib/resume/model.ts`,
+`lib/resume/persistence.ts`, `lib/resume/lifecycle.ts`,
+`lib/career-library/format.ts`, `hooks/use-career-library.ts`,
+`hooks/use-resume-drafts.ts`, and `README.md`.
+
+## 1A Alpha — Evidence Records, Provenance, Verification
+
+### Target contract
+
+- Add a versioned Evidence Record with stable ID, source type, human-readable
+  label, optional URI and excerpt, verification state, and creation/update
+  timestamps.
+- Career Library claims reference Evidence Record IDs. Text equality never
+  creates or merges evidence identity.
+- Existing item source text is retained. A source-only legacy item receives a
+  clearly marked legacy-derived, unverified Evidence Record; an item with no
+  source remains valid and has no fabricated evidence. Existing claim
+  verification is retained as legacy metadata and is not represented as proof
+  that an Evidence Record was checked.
+- Missing Evidence Record IDs are preserved and visibly reported; no claim or
+  relationship is silently deleted to make the data appear valid.
+- Evidence is archived rather than hard-deleted when referenced. Archiving
+  preserves history and visibly changes the verification state of linked
+  claims and variants.
+- Working Draft references retain claim ID, evidence IDs, and a provenance
+  state: `exact`, `derived`, `user-confirmed`, or `ambiguous`. Ambiguous edits
+  require explicit user confirmation before they can be labeled supported.
+- New Submitted Snapshots capture stable claim/evidence IDs and provenance
+  state for visible, nonempty linked presentation material. Historical
+  snapshots are not migrated or rewritten.
+- Career Library storage and interchange migrations preserve old fields and
+  IDs, reject malformed data without replacing the saved value, and surface
+  migration or unresolved-reference warnings.
+- UI supports creating, reviewing, and archiving Evidence Records, linking
+  records to claims, and understanding verification/provenance state.
+
+### Acceptance tests
+
+Cover distinct evidence IDs for duplicate text; legacy migration with and
+without source text; missing and archived references; evidence save/reload and
+JSON/Markdown interchange; draft linkage and provenance state; ambiguous edits
+and explicit confirmation; snapshot attribution; re-addition; and byte-for-byte
+preservation of pre-existing snapshots through storage migration.
+
+## 1B Bravo — Approved Wording Variants and Artifact References
+
+### Target contract
+
+- A wording variant belongs to a Career Library claim, has a stable ID and
+  supporting Evidence Record IDs, and follows `proposed`, `approved`, or
+  `archived` states. Legacy `rejected` values remain readable and are mapped
+  or retained without being mistaken for approval.
+- Approval is an explicit user action with timestamp and actor metadata.
+  Editing approved wording creates a new proposal; approved text is not
+  silently edited or approved by generation.
+- Archiving a variant preserves it for history. Missing or archived supporting
+  evidence is visible and prevents the variant from being presented as
+  currently verified.
+- An Artifact Reference is a separate stable-ID record describing material
+  related to claims and/or evidence. It has a kind, label, optional URI or
+  detail, timestamps, and explicit relationship IDs.
+- Artifact presence does not independently verify a claim. Broken/unavailable
+  links do not remove claims. Local-only references are identified as
+  non-portable; the feature does not upload files.
+- Variants and artifacts survive storage migration and supported Career
+  Library interchange. New snapshots retain the chosen variant and relevant
+  IDs; historical snapshots remain untouched.
+
+### Acceptance tests
+
+Cover proposal, approval, attempted edit and reapproval, archival, evidence
+removal/archive, artifact relationships and broken references, local-only
+portability labels, save/reload, import/export, snapshot provenance, and no
+automatic approval.
+
+## 1C Charlie — Export Contracts
+
+### Target contract
+
+Every export is labeled by purpose:
+
+1. **Presentation:** PDF, Markdown, plain text, and resume JSON intended to
+   render or communicate a selected resume. Hidden sections are excluded.
+   Internal provenance is omitted unless a format explicitly documents it.
+2. **Interchange:** versioned structured Career Library data with evidence,
+   variants, and artifact relationships. Its compatible importer is explicit.
+   Resume JSON must either become importable or be clearly labeled as
+   presentation JSON rather than a round-trip interchange format.
+3. **Complete local-workspace backup:** a versioned archive of supported
+   browser-owned Career Library records, Evidence Records, variants, Artifact
+   References, Working Drafts, and Submitted Snapshots. It excludes secrets,
+   environment/provider credentials, and server-owned Career Profile,
+   Search Preferences, and Job Discovery files. Those remain separate
+   file-backed or development-local data and are not restorable from this
+   browser archive. Session-only font uploads are excluded and disclosed.
+
+Export creation is read-only. Failures are shown without clearing or mutating
+live data. A backup is distinct from presentation and interchange downloads.
+
+### Acceptance tests
+
+Cover actual PDF/Markdown/plain-text output; JSON version/schema and importer
+compatibility; Career Library relationship preservation; backup completeness
+for the declared browser-owned scope; hidden-section exclusion in presentation
+formats; snapshot preservation; and visible export errors.
+
+## 1D Delta — Round-Trip, Migration, and Restore Hardening
+
+### Target contract
+
+- Each format is documented as presentation-only, one-way interchange,
+  round-trip interchange, or complete local-workspace backup/restore.
+- Round trips preserve promised stable IDs, relationships, verification,
+  variant states, artifact references, drafts, and snapshot history.
+- Legacy data migrates forward without replacing the original value on parse
+  or validation failure. Unsupported future versions fail safely.
+- Restore validates the entire archive and shows a preview/report before
+  writing. Restore is **merge-only**: it adds missing stable IDs, preserves
+  current records on ID/revision conflicts, never deletes or replaces current
+  data, and never rewrites an existing snapshot. The user can cancel before
+  applying the validated merge.
+- Conflicting or unresolved references are included in the report and
+  preserved for review. Corrupt and unsupported archives do not modify current
+  storage.
+- Browser storage is same-browser only. Cross-tab writes are not transactional;
+  the UI and documentation disclose this boundary. Restore validates all
+  records before writes and rolls back a failed multi-key write where possible.
+
+### Acceptance tests
+
+Cover export-import-export equivalence, stable ID/reference reconciliation,
+snapshot immutability, complete declared-scope backup restoration into a clean
+browser, merge conflicts, duplicate IDs, partial/unresolved references,
+malformed and future-version archives, failed writes, and reload after restore.
+The E2E journey must verify restored Career Library, evidence, approved
+variants, artifacts, Working Drafts, Submitted Snapshots, and working exports.
+
+## Delivery and validation
+
+Each milestone is committed independently after its acceptance tests pass.
+No live provider availability is required. At the end of each milestone run
+targeted tests; at the end of 1D run:
+
+```powershell
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm test:e2e
+$env:RESUME_RATT_E2E_DEVELOPMENT = "true"
+pnpm test:e2e
+Remove-Item Env:\RESUME_RATT_E2E_DEVELOPMENT
+```
+
+The existing Saved Job → evidence selection → tailored Working Draft boundary
+is intentionally outside Phase 1.
