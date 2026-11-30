@@ -8,26 +8,32 @@ automation system.
 
 ## Implemented contracts
 
-- `CareerLibraryItem` is stored as version 2 in the existing browser key
+- `CareerLibraryItem` is stored as version 3 in the existing browser key
   `resume-ratt:career-library`. Items retain canonical text, optional legacy
   source text, claim-level verification status, wording variants, and linked
-  Evidence Record IDs. Evidence Records have stable IDs, source metadata,
-  verification state, and timestamps.
-- Version 1 Career Library data migrates forward without discarding source
-  text or claim-level status. Source-only items receive visibly
-  `legacy-derived` Evidence Records; items without source text do not receive
-  fabricated records. Missing evidence IDs are preserved and reported.
+  Evidence Record IDs. New variant approvals record timestamp and actor;
+  edited approved wording is preserved and converted to a new proposal.
+  Evidence Records and Artifact References have stable IDs, timestamps, and
+  explicit claim/evidence relationships.
+- Version 1 and 2 Career Library data migrate forward without discarding source
+  text, claim-level status, or evidence records. Source-only version 1 items
+  receive visibly `legacy-derived` Evidence Records; items without source text
+  do not receive fabricated records. Missing evidence and artifact
+  relationships are preserved and reported.
 - `ResumeLibraryReference` stores a stable Career Library item ID, a
-  presentation copy, evidence IDs, and optional provenance status. New
-  insertions capture the item's current evidence IDs. Edited wording becomes
-  ambiguous until the user explicitly confirms it.
+  presentation copy, evidence and artifact IDs, selected variant, and optional
+  provenance status. New insertions capture relevant current IDs. Edited
+  wording becomes ambiguous until the user explicitly confirms it.
 - Working Drafts and Submitted Snapshots share the versioned
   `resume-ratt:drafts` store. Snapshots are deep-cloned and frozen when created;
-  newly created snapshots capture claim/evidence IDs and provenance status.
-  Historical snapshot content is not migrated or rewritten.
-- Career Library JSON and Markdown preserve claims, Evidence Records, and
-  relationships. Resume Markdown, plain text, JSON, and PDF are presentation
-  exports. Resume JSON is not currently accepted by the Resume JSON importer.
+  newly created snapshots capture claim/evidence/artifact IDs, selected
+  variants, and provenance status. Historical snapshot content is not migrated
+  or rewritten.
+- Career Library JSON and Markdown preserve claims, Evidence Records, variants,
+  Artifact References, and relationships. Resume Markdown, plain text, JSON,
+  and PDF are presentation exports. Local-only Artifact Reference URIs are
+  labeled non-portable and no local file is uploaded. Resume JSON is not
+  currently accepted by the Resume JSON importer.
 - Career Profile and Search Preferences are file-backed and separately owned;
   Job Discovery is a local development feature with its own JSON store.
 - Browser-local data is not synchronization, server persistence, or a complete
@@ -37,7 +43,8 @@ automation system.
 These current behaviors are implemented in `lib/resume/model.ts`,
 `lib/resume/persistence.ts`, `lib/resume/lifecycle.ts`,
 `lib/career-library/format.ts`, `lib/career-library/persistence.ts`,
-`hooks/use-career-library.ts`, `hooks/use-resume-drafts.ts`, and `README.md`.
+`lib/career-library/merge.ts`, `hooks/use-career-library.ts`,
+`hooks/use-resume-drafts.ts`, and `README.md`.
 
 ## 1A Alpha — Evidence Records, Provenance, Verification
 

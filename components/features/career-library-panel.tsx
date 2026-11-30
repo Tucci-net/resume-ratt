@@ -15,7 +15,7 @@ import {
   mergeCareerLibraryStore,
 } from "@/lib/career-library/merge";
 import {
-  findUnresolvedEvidence,
+  findUnresolvedReferences,
   migrateLegacyEvidence,
 } from "@/lib/career-library/persistence";
 import { proposeCareerLibraryVariant } from "@/lib/resume/lifecycle";
@@ -27,6 +27,7 @@ import {
 } from "@/lib/resume/import";
 import type { ResumeImportCandidate } from "@/lib/resume/import";
 import type {
+  ArtifactReference,
   CareerLibraryItem,
   CareerLibraryItemType,
   CareerLibraryVerificationStatus,
@@ -65,6 +66,13 @@ const EVIDENCE_STATUSES: EvidenceVerificationStatus[] = [
   "self-verified",
   "verified",
 ];
+const ARTIFACT_KINDS: ArtifactReference["kind"][] = [
+  "document",
+  "email",
+  "website",
+  "repository",
+  "other",
+];
 const INPUT_CLASS =
   "mt-1 w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-neutral-700";
 
@@ -82,6 +90,7 @@ export function CareerLibraryPanel({
   const {
     items,
     evidenceRecords,
+    artifactReferences,
     isLoaded,
     recoveryRequired,
     error,
@@ -89,6 +98,7 @@ export function CareerLibraryPanel({
     setError,
     updateItems,
     updateEvidenceRecords,
+    updateArtifactReferences,
     startFreshAfterRecovery,
   } = careerLibrary;
   const [newType, setNewType] =
@@ -106,6 +116,13 @@ export function CareerLibraryPanel({
   const [evidenceReference, setEvidenceReference] = useState("");
   const [evidenceExcerpt, setEvidenceExcerpt] = useState("");
   const [existingEvidenceId, setExistingEvidenceId] = useState("");
+  const [artifactKind, setArtifactKind] =
+    useState<ArtifactReference["kind"]>("document");
+  const [artifactLabel, setArtifactLabel] = useState("");
+  const [artifactUri, setArtifactUri] = useState("");
+  const [artifactDetail, setArtifactDetail] = useState("");
+  const [artifactItemIds, setArtifactItemIds] = useState<string[]>([]);
+  const [artifactEvidenceIds, setArtifactEvidenceIds] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [isResumeImportOpen, setIsResumeImportOpen] = useState(false);
   const [resumeImportText, setResumeImportText] = useState("");
@@ -178,6 +195,7 @@ export function CareerLibraryPanel({
     item: CareerLibraryItem,
     resumeText: string,
     relationship: "copy" | "reference",
+    variantId?: string,
   ) {
     const existingReference = resume.careerLibraryReferences.find(
       (reference) => reference.libraryItemId === item.id,
@@ -191,6 +209,23 @@ export function CareerLibraryPanel({
       setError("Resume-specific wording cannot be empty.");
       return;
     }
+    const variant = variantId
+      ? item.variants?.find((entry) => entry.id === variantId)
+      : undefined;
+    if (variantId && (!variant || variant.status !== "approved")) {
+      setError("Only an explicitly approved wording variant can be selected.");
+      return;
+    }
+    if (
+      variant &&
+      (variant.evidenceIds ?? []).some((id) => {
+        const record = evidenceRecords.find((entry) => entry.id === id);
+        return !record || Boolean(record.archivedAt);
+      })
+    ) {
+      setError("This wording variant has missing or archived supporting evidence.");
+      return;
+    }
     const section = getTargetSection(item.type);
     const reference: ResumeLibraryReference = {
       libraryItemId: item.id,
@@ -201,8 +236,20 @@ export function CareerLibraryPanel({
       libraryItemUpdatedAt: item.updatedAt,
       canonicalRevisionId: item.canonicalRevisionId ?? item.updatedAt,
       canonicalTextAtLink: item.canonicalText,
-      evidenceIds: [...(item.evidenceIds ?? [])],
-      provenanceStatus: wording === item.canonicalText ? "exact" : "ambiguous",
+      evidenceIds: [...(variant?.evidenceIds ?? item.evidenceIds ?? [])],
+      ...(variant ? { variantId: variant.id } : {}),
+      artifactIds: artifactReferences
+        .filter((artifact) =>
+          !artifact.archivedAt &&
+          (artifact.careerLibraryItemIds.includes(item.id) ||
+            artifact.evidenceIds.some((id) => item.evidenceIds?.includes(id))),
+        )
+        .map((artifact) => artifact.id),
+      provenanceStatus: variant
+        ? "derived"
+        : wording === item.canonicalText
+          ? "exact"
+          : "ambiguous",
     };
 
     setResume((current) => {
@@ -403,6 +450,68 @@ export function CareerLibraryPanel({
     setNotice("Evidence Record archived; existing claim links are retained.");
   }
 
+  function addArtifactReference() {
+    const label = artifactLabel.trim();
+    if (!label) {
+      setError("Enter a label for the Artifact Reference.");
+      return;
+    }
+    if (artifactItemIds.length === 0 && artifactEvidenceIds.length === 0) {
+      setError("Link the Artifact Reference to at least one claim or Evidence Record.");
+      return;
+    }
+    const now = new Date().toISOString();
+    const artifact: ArtifactReference = {
+      schemaVersion: 1,
+      id: crypto.randomUUID(),
+      kind: artifactKind,
+      label,
+      ...(artifactUri.trim() ? { uri: artifactUri.trim() } : {}),
+      ...(artifactDetail.trim() ? { detail: artifactDetail.trim() } : {}),
+      careerLibraryItemIds: artifactItemIds,
+      evidenceIds: artifactEvidenceIds,
+      createdAt: now,
+      updatedAt: now,
+    };
+    updateArtifactReferences((current) => [...current, artifact]);
+    setArtifactLabel("");
+    setArtifactUri("");
+    setArtifactDetail("");
+    setArtifactItemIds([]);
+    setArtifactEvidenceIds([]);
+    setError("");
+    setNotice("Artifact Reference created. Its presence does not independently verify a claim.");
+  }
+
+  function updateArtifactReference(id: string, patch: Partial<ArtifactReference>) {
+    const currentArtifact = artifactReferences.find((artifact) => artifact.id === id);
+    if (
+      currentArtifact &&
+      ("careerLibraryItemIds" in patch || "evidenceIds" in patch) &&
+      (patch.careerLibraryItemIds ?? currentArtifact.careerLibraryItemIds).length === 0 &&
+      (patch.evidenceIds ?? currentArtifact.evidenceIds).length === 0
+    ) {
+      setError("Artifact References must remain linked to a claim or Evidence Record.");
+      return;
+    }
+    updateArtifactReferences((current) =>
+      current.map((artifact) => {
+        if (artifact.id !== id) return artifact;
+        const updated = { ...artifact, ...patch };
+        return {
+          ...updated,
+          id: artifact.id,
+          updatedAt: new Date().toISOString(),
+        };
+      }),
+    );
+  }
+
+  function archiveArtifactReference(id: string) {
+    updateArtifactReference(id, { archivedAt: new Date().toISOString() });
+    setNotice("Artifact Reference archived; its relationship history is retained.");
+  }
+
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
@@ -420,20 +529,23 @@ export function CareerLibraryPanel({
       const migrated = migrateLegacyEvidence(
         imported.items,
         imported.evidenceRecords,
+        imported.artifactReferences,
       );
       const reconciliation = mergeCareerLibraryStore(
-        { version: 2, items, evidenceRecords },
+        { version: 3, items, evidenceRecords, artifactReferences },
         migrated,
       );
       updateItems(() => reconciliation.store.items);
       updateEvidenceRecords(() => reconciliation.store.evidenceRecords);
-      const unresolved = findUnresolvedEvidence(
+      updateArtifactReferences(() => reconciliation.store.artifactReferences);
+      const unresolved = findUnresolvedReferences(
         reconciliation.store.items,
         reconciliation.store.evidenceRecords,
+        reconciliation.store.artifactReferences,
       );
       setError("");
       setNotice(
-        `Imported ${reconciliation.added} items and ${reconciliation.evidenceAdded} Evidence Records, updated ${reconciliation.updated}, skipped ${reconciliation.skipped}, protected ${reconciliation.conflicts} conflicting items and ${reconciliation.evidenceConflicts} conflicting Evidence Records${unresolved.length ? `; ${unresolved.length} evidence reference${unresolved.length === 1 ? "" : "s"} need review` : ""}.`,
+        `Imported ${reconciliation.added} items, ${reconciliation.evidenceAdded} Evidence Records, and ${reconciliation.artifactAdded} Artifact References; updated ${reconciliation.updated}, skipped ${reconciliation.skipped}, protected ${reconciliation.conflicts} conflicting items, ${reconciliation.evidenceConflicts} conflicting Evidence Records, and ${reconciliation.artifactConflicts} conflicting Artifact References${unresolved.length ? `; ${unresolved.length} reference${unresolved.length === 1 ? "" : "s"} need review` : ""}.`,
       );
     } catch (importError) {
       setError(
@@ -552,8 +664,18 @@ export function CareerLibraryPanel({
     try {
       const content =
         format === "json"
-          ? serializeCareerLibraryJson({ version: 2, items, evidenceRecords })
-          : serializeCareerLibraryMarkdown({ version: 2, items, evidenceRecords });
+          ? serializeCareerLibraryJson({
+              version: 3,
+              items,
+              evidenceRecords,
+              artifactReferences,
+            })
+          : serializeCareerLibraryMarkdown({
+              version: 3,
+              items,
+              evidenceRecords,
+              artifactReferences,
+            });
       downloadText(
         `resume-ratt-career-library.${format}`,
         content,
@@ -857,7 +979,10 @@ export function CareerLibraryPanel({
                 </button>
               </div>
 
-              {migrationWarnings.map((warning) => (
+              {[...new Set([
+                ...migrationWarnings,
+                ...findUnresolvedReferences(items, evidenceRecords, artifactReferences),
+              ])].map((warning) => (
                 <p key={warning} role="status" className="text-sm text-amber-700 dark:text-amber-300">
                   {warning}
                 </p>
@@ -957,6 +1082,250 @@ export function CareerLibraryPanel({
                 )}
               </section>
 
+              <section className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+                <h3 className="font-medium">Artifact References</h3>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Artifacts describe supporting materials and relationships; their presence does not independently verify a claim. Local file references are not portable, and files are never uploaded.
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Field label="Artifact kind">
+                    <select
+                      aria-label="Artifact kind"
+                      value={artifactKind}
+                      onChange={(event) =>
+                        setArtifactKind(event.target.value as ArtifactReference["kind"])
+                      }
+                      className={INPUT_CLASS}
+                    >
+                      {ARTIFACT_KINDS.map((kind) => (
+                        <option key={kind} value={kind}>{kind}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Artifact label">
+                    <input
+                      aria-label="Artifact label"
+                      value={artifactLabel}
+                      onChange={(event) => setArtifactLabel(event.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </Field>
+                  <Field label="Artifact URI or local path (optional)">
+                    <input
+                      aria-label="Artifact URI"
+                      value={artifactUri}
+                      onChange={(event) => setArtifactUri(event.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </Field>
+                  <Field label="Artifact detail (optional)">
+                    <textarea
+                      aria-label="Artifact detail"
+                      value={artifactDetail}
+                      onChange={(event) => setArtifactDetail(event.target.value)}
+                      rows={2}
+                      className={INPUT_CLASS}
+                    />
+                  </Field>
+                </div>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <fieldset>
+                    <legend className="text-sm font-medium">Related Career Library claims</legend>
+                    <div className="mt-1 max-h-36 space-y-1 overflow-y-auto">
+                      {items.map((item) => (
+                        <label key={item.id} className="flex items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={artifactItemIds.includes(item.id)}
+                            onChange={(event) =>
+                              setArtifactItemIds((current) =>
+                                event.target.checked
+                                  ? [...current, item.id]
+                                  : current.filter((id) => id !== item.id),
+                              )
+                            }
+                          />
+                          <span>{item.canonicalText.slice(0, 100)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <fieldset>
+                    <legend className="text-sm font-medium">Related Evidence Records</legend>
+                    <div className="mt-1 max-h-36 space-y-1 overflow-y-auto">
+                      {evidenceRecords.map((record) => (
+                        <label key={record.id} className="flex items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={artifactEvidenceIds.includes(record.id)}
+                            onChange={(event) =>
+                              setArtifactEvidenceIds((current) =>
+                                event.target.checked
+                                  ? [...current, record.id]
+                                  : current.filter((id) => id !== record.id),
+                              )
+                            }
+                          />
+                          <span>{record.label}{record.archivedAt ? " · archived" : ""}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                </div>
+                <button
+                  type="button"
+                  onClick={addArtifactReference}
+                  className="mt-3 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700"
+                >
+                  Add Artifact Reference
+                </button>
+                {artifactReferences.length > 0 && (
+                  <ul className="mt-4 space-y-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                    {artifactReferences.map((artifact) => (
+                      <li
+                        key={artifact.id}
+                        className="rounded-md bg-neutral-50 p-3 dark:bg-neutral-800"
+                      >
+                        <p className="text-xs text-neutral-500">
+                          {artifact.kind} · ID {artifact.id}
+                          {artifact.archivedAt ? " · archived" : ""}
+                        </p>
+                        <label className="mt-2 block text-sm font-medium">
+                          Kind
+                          <select
+                            aria-label={`Artifact kind ${artifact.id}`}
+                            value={artifact.kind}
+                            onChange={(event) =>
+                              updateArtifactReference(artifact.id, {
+                                kind: event.target.value as ArtifactReference["kind"],
+                              })
+                            }
+                            disabled={Boolean(artifact.archivedAt)}
+                            className={INPUT_CLASS}
+                          >
+                            {ARTIFACT_KINDS.map((kind) => (
+                              <option key={kind} value={kind}>{kind}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="mt-2 block text-sm font-medium">
+                          Label
+                          <input
+                            aria-label={`Artifact label ${artifact.id}`}
+                            value={artifact.label}
+                            onChange={(event) =>
+                              updateArtifactReference(artifact.id, {
+                                label: event.target.value,
+                              })
+                            }
+                            disabled={Boolean(artifact.archivedAt)}
+                            className={INPUT_CLASS}
+                          />
+                        </label>
+                        <label className="mt-2 block text-sm font-medium">
+                          URI or local path
+                          <input
+                            aria-label={`Artifact URI ${artifact.id}`}
+                            value={artifact.uri ?? ""}
+                            onChange={(event) =>
+                              updateArtifactReference(artifact.id, {
+                                uri: event.target.value || undefined,
+                              })
+                            }
+                            disabled={Boolean(artifact.archivedAt)}
+                            className={INPUT_CLASS}
+                          />
+                        </label>
+                        <label className="mt-2 block text-sm font-medium">
+                          Detail
+                          <textarea
+                            aria-label={`Artifact detail ${artifact.id}`}
+                            value={artifact.detail ?? ""}
+                            onChange={(event) =>
+                              updateArtifactReference(artifact.id, {
+                                detail: event.target.value || undefined,
+                              })
+                            }
+                            disabled={Boolean(artifact.archivedAt)}
+                            rows={2}
+                            className={INPUT_CLASS}
+                          />
+                        </label>
+                        {artifact.uri && isLocalOnlyArtifactUri(artifact.uri) && (
+                          <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                            Local-only reference · not portable to another device.
+                          </p>
+                        )}
+                        <p className="mt-2 text-xs text-neutral-500">
+                          Claims: {artifact.careerLibraryItemIds.map((id) =>
+                            items.find((item) => item.id === id)?.canonicalText.slice(0, 40) ?? `Missing ${id}`,
+                          ).join("; ") || "none"}
+                        </p>
+                        <p className="text-xs text-neutral-500">
+                          Evidence: {artifact.evidenceIds.map((id) =>
+                            evidenceRecords.find((record) => record.id === id)?.label ?? `Missing ${id}`,
+                          ).join("; ") || "none"}
+                        </p>
+                        <details className="mt-2">
+                          <summary className="cursor-pointer text-xs font-medium">
+                            Edit relationships
+                          </summary>
+                          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                            <fieldset disabled={Boolean(artifact.archivedAt)}>
+                              <legend className="text-xs font-medium">Career Library claims</legend>
+                              {items.map((item) => (
+                                <label key={item.id} className="mt-1 flex items-start gap-2 text-xs">
+                                  <input
+                                    type="checkbox"
+                                    checked={artifact.careerLibraryItemIds.includes(item.id)}
+                                    onChange={(event) =>
+                                      updateArtifactReference(artifact.id, {
+                                        careerLibraryItemIds: event.target.checked
+                                          ? [...artifact.careerLibraryItemIds, item.id]
+                                          : artifact.careerLibraryItemIds.filter((id) => id !== item.id),
+                                      })
+                                    }
+                                  />
+                                  <span>{item.canonicalText.slice(0, 60)}</span>
+                                </label>
+                              ))}
+                            </fieldset>
+                            <fieldset disabled={Boolean(artifact.archivedAt)}>
+                              <legend className="text-xs font-medium">Evidence Records</legend>
+                              {evidenceRecords.map((record) => (
+                                <label key={record.id} className="mt-1 flex items-start gap-2 text-xs">
+                                  <input
+                                    type="checkbox"
+                                    checked={artifact.evidenceIds.includes(record.id)}
+                                    onChange={(event) =>
+                                      updateArtifactReference(artifact.id, {
+                                        evidenceIds: event.target.checked
+                                          ? [...artifact.evidenceIds, record.id]
+                                          : artifact.evidenceIds.filter((id) => id !== record.id),
+                                      })
+                                    }
+                                  />
+                                  <span>{record.label}{record.archivedAt ? " · archived" : ""}</span>
+                                </label>
+                              ))}
+                            </fieldset>
+                          </div>
+                        </details>
+                        {!artifact.archivedAt && (
+                          <button
+                            type="button"
+                            onClick={() => archiveArtifactReference(artifact.id)}
+                            className="mt-2 rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+                          >
+                            Archive Artifact Reference
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
               {items.length === 0 ? (
                 <p className="text-sm text-neutral-500">
                   No library items yet.
@@ -1025,6 +1394,25 @@ export function CareerLibraryPanel({
                                 {evidence
                                   ? `${evidence.label} · ${evidence.verificationStatus}${evidence.archivedAt ? " · archived" : ""}`
                                   : `Missing Evidence Record: ${evidenceId}`}
+                              </p>
+                            );
+                          })}
+                          {reference.artifactIds?.map((artifactId) => {
+                            const artifact = artifactReferences.find(
+                              (entry) => entry.id === artifactId,
+                            );
+                            return (
+                              <p
+                                key={artifactId}
+                                className={
+                                  !artifact || artifact.archivedAt
+                                    ? "mt-1 text-xs text-amber-700 dark:text-amber-300"
+                                    : "mt-1 text-xs"
+                                }
+                              >
+                                {artifact
+                                  ? `Artifact: ${artifact.label}${artifact.archivedAt ? " · archived" : ""}${artifact.uri && isLocalOnlyArtifactUri(artifact.uri) ? " · local-only" : ""}`
+                                  : `Missing Artifact Reference: ${artifactId}`}
                               </p>
                             );
                           })}
@@ -1369,6 +1757,17 @@ function markdownLinkTarget(value: string): string {
   return link?.[1] ?? value.trim();
 }
 
+function isLocalOnlyArtifactUri(value: string): boolean {
+  const uri = value.trim();
+  if (/^https?:\/\//i.test(uri) || /^\/\//.test(uri)) return false;
+  return /^file:/i.test(uri) ||
+    /^[a-z]:[\\/]/i.test(uri) ||
+    /^\\\\/.test(uri) ||
+    /^\/(?!\/)/.test(uri) ||
+    /^\.\.?(?:[\\/]|$)/.test(uri) ||
+    !/^[a-z][a-z0-9+.-]*:/i.test(uri);
+}
+
 function CareerLibraryItemCard({
   item,
   evidenceRecords,
@@ -1391,11 +1790,13 @@ function CareerLibraryItemCard({
     item: CareerLibraryItem,
     resumeText: string,
     relationship: "copy" | "reference",
+    variantId?: string,
   ) => void;
 }) {
   const [resumeText, setResumeText] = useState(item.canonicalText);
   const [relationship, setRelationship] =
     useState<"copy" | "reference">("copy");
+  const [selectedVariantId, setSelectedVariantId] = useState("");
 
   useEffect(() => setResumeText(item.canonicalText), [item.canonicalText]);
 
@@ -1597,16 +1998,34 @@ function CareerLibraryItemCard({
                 <p className="mt-1 text-xs text-neutral-500">
                   {variant.status}
                   {variant.sourceDraftId ? ` · proposed from ${variant.sourceDraftId}` : ""}
+                  {variant.status === "approved" &&
+                    variant.approvedAt &&
+                    variant.approvedBy
+                    ? ` · approved by ${variant.approvedBy} at ${new Date(variant.approvedAt).toLocaleString()}`
+                    : variant.status === "approved"
+                      ? " · legacy approval needs review"
+                      : ""}
                 </p>
-                {(variant.evidenceIds ?? []).some((id) =>
-                  evidenceRecords.some(
-                    (record) => record.id === id && record.archivedAt,
-                  ),
-                ) && (
+                {(variant.evidenceIds ?? []).some((id) => {
+                  const record = evidenceRecords.find((entry) => entry.id === id);
+                  return !record || Boolean(record.archivedAt);
+                }) && (
                   <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                    Supporting evidence is archived and no longer counts as current support.
+                    Supporting evidence is missing or archived and this variant cannot be presented as currently verified.
                   </p>
                 )}
+                {(variant.evidenceIds ?? []).length === 0 ? (
+                  <p className="mt-1 text-xs text-neutral-500">
+                    No Evidence Records linked; approval applies to wording and does not verify the claim.
+                  </p>
+                ) : (variant.evidenceIds ?? []).some((id) => {
+                    const record = evidenceRecords.find((entry) => entry.id === id);
+                    return record && record.verificationStatus !== "verified";
+                  }) ? (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                    At least one supporting Evidence Record is not verified; wording approval does not verify the factual claim.
+                  </p>
+                ) : null}
                 {(variant.evidenceIds ?? []).length > 0 && (
                   <ul className="mt-1 space-y-1 text-xs text-neutral-500">
                     {variant.evidenceIds?.map((evidenceId) => {
@@ -1626,18 +2045,83 @@ function CareerLibraryItemCard({
                 {variant.status === "proposed" && (
                   <button
                     type="button"
+                    onClick={() => {
+                      const approvedAt = new Date().toISOString();
+                      onUpdate({
+                        variants: item.variants?.map((entry) =>
+                          entry.id === variant.id
+                            ? {
+                                ...entry,
+                                status: "approved",
+                                approvedAt,
+                                approvedBy: "local-user",
+                              }
+                            : entry,
+                        ),
+                      });
+                    }}
+                    className="mt-2 rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+                  >
+                    Approve variant
+                  </button>
+                )}
+                {variant.status === "approved" &&
+                  (!variant.approvedAt || !variant.approvedBy) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const approvedAt = new Date().toISOString();
+                        onUpdate({
+                          variants: item.variants?.map((entry) =>
+                            entry.id === variant.id
+                              ? {
+                                  ...entry,
+                                  approvedAt,
+                                  approvedBy: "local-user",
+                                }
+                              : entry,
+                          ),
+                        });
+                      }}
+                      className="mt-2 rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+                    >
+                      Confirm legacy approval
+                    </button>
+                  )}
+                {variant.status === "approved" &&
+                  variant.approvedAt &&
+                  variant.approvedBy && (
+                    <button
+                      type="button"
+                      disabled={(variant.evidenceIds ?? []).some((id) => {
+                        const record = evidenceRecords.find((entry) => entry.id === id);
+                        return !record || Boolean(record.archivedAt);
+                      })}
+                      onClick={() => {
+                        setResumeText(variant.text);
+                        setRelationship("copy");
+                        setSelectedVariantId(variant.id);
+                      }}
+                      className="ml-2 mt-2 rounded-md border border-neutral-300 px-2 py-1 text-xs disabled:opacity-50 dark:border-neutral-700"
+                    >
+                      Use approved wording
+                    </button>
+                  )}
+                {variant.status !== "archived" && (
+                  <button
+                    type="button"
                     onClick={() =>
                       onUpdate({
                         variants: item.variants?.map((entry) =>
                           entry.id === variant.id
-                            ? { ...entry, status: "approved" }
+                            ? { ...entry, status: "archived" }
                             : entry,
                         ),
                       })
                     }
-                    className="mt-2 rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+                    className="ml-2 mt-2 rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
                   >
-                    Approve variant
+                    Archive variant
                   </button>
                 )}
               </li>
@@ -1650,7 +2134,10 @@ function CareerLibraryItemCard({
           Resume-specific wording
           <textarea
             value={resumeText}
-            onChange={(event) => setResumeText(event.target.value)}
+            onChange={(event) => {
+              setResumeText(event.target.value);
+              setSelectedVariantId("");
+            }}
             rows={2}
             className={INPUT_CLASS}
           />
@@ -1671,7 +2158,9 @@ function CareerLibraryItemCard({
           </label>
           <button
             type="button"
-            onClick={() => onInsert(item, resumeText, relationship)}
+            onClick={() =>
+              onInsert(item, resumeText, relationship, selectedVariantId || undefined)
+            }
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
             Add to resume

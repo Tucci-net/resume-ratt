@@ -19,7 +19,10 @@ import type {
   ResumeDesignSettings,
   ResumeSectionConfig,
 } from "@/lib/resume/model";
-import type { CareerLibraryItem } from "@/lib/resume/model";
+import type {
+  ArtifactReference,
+  CareerLibraryItem,
+} from "@/lib/resume/model";
 
 export type DraftSaveStatus = "loading" | "saved" | "saving" | "error";
 
@@ -140,7 +143,11 @@ export function useResumeDrafts() {
   );
 
   const submitActiveDraft = useCallback(
-    (targetApplicationId: string, items: CareerLibraryItem[]) => {
+    (
+      targetApplicationId: string,
+      items: CareerLibraryItem[],
+      artifactReferences: ArtifactReference[] = [],
+    ) => {
       const active = store.drafts.find(
         (draft) => draft.id === store.activeDraftId,
       );
@@ -149,6 +156,9 @@ export function useResumeDrafts() {
         active,
         items,
         targetApplicationId,
+        undefined,
+        undefined,
+        artifactReferences,
       );
       if (store.snapshots.some((entry) => entry.id === snapshot.id)) {
         throw new Error("A submitted snapshot with this ID already exists.");

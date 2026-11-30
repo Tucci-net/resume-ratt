@@ -351,6 +351,40 @@ describe("Career Library and résumé lifecycle boundaries", () => {
     });
   });
 
+  it("adds artifact relationships to new snapshots without rewriting draft references", () => {
+    const draft = createInitialResumeDraftStore().drafts[0]!;
+    draft.resume.careerLibraryReferences = [{
+      libraryItemId: item.id,
+      type: item.type,
+      section: "summary",
+      relationship: "reference",
+      resumeText: item.canonicalText,
+      evidenceIds: ["evidence-1"],
+    }];
+    const artifact = {
+      schemaVersion: 1 as const,
+      id: "artifact-related",
+      kind: "document" as const,
+      label: "Supporting review",
+      careerLibraryItemIds: [item.id],
+      evidenceIds: ["evidence-1"],
+      createdAt: "2026-01-02T03:04:05.000Z",
+      updatedAt: "2026-02-03T04:05:06.000Z",
+    };
+
+    const snapshot = createResumeSnapshot(
+      draft,
+      [item],
+      "application-artifact-1",
+      "2026-02-03T04:05:06.000Z",
+      "snapshot-artifact-1",
+      [artifact],
+    );
+
+    expect(snapshot.sources[0]?.artifactIds).toEqual(["artifact-related"]);
+    expect(draft.resume.careerLibraryReferences[0]?.artifactIds).toBeUndefined();
+  });
+
   it("freezes reproducible submitted snapshots independently of later edits", () => {
     const draft = createInitialResumeDraftStore().drafts[0]!;
     draft.resume.name = "Jordan Lee";
@@ -376,6 +410,7 @@ describe("Career Library and résumé lifecycle boundaries", () => {
         canonicalRevisionId: "revision-1",
         canonicalTextAtLink: item.canonicalText,
         evidenceIds: ["evidence-1"],
+        artifactIds: ["artifact-1"],
         provenanceStatus: "user-confirmed",
       },
     ];
@@ -400,6 +435,7 @@ describe("Career Library and résumé lifecycle boundaries", () => {
     expect(snapshot.sources[0]).toMatchObject({
       libraryItemId: item.id,
       evidenceIds: ["evidence-1"],
+      artifactIds: ["artifact-1"],
       provenanceStatus: "user-confirmed",
       canonicalRevisionId: "revision-1",
       canonicalTextAtSubmission: item.canonicalText,
@@ -418,6 +454,7 @@ describe("Career Library and résumé lifecycle boundaries", () => {
     expect(restored.sources[0]?.canonicalTextAtSubmission).toBe(
       item.canonicalText,
     );
+    expect(restored.sources[0]?.artifactIds).toEqual(["artifact-1"]);
     expect(Object.isFrozen(restored.content)).toBe(true);
   });
 });

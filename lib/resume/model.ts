@@ -60,8 +60,10 @@ export type CareerLibraryVerificationStatus =
 export type CareerLibraryVariant = {
   id: string;
   text: string;
-  status: "proposed" | "approved" | "rejected";
+  status: "proposed" | "approved" | "archived" | "rejected";
   evidenceIds?: string[];
+  approvedAt?: string;
+  approvedBy?: string;
   sourceDraftId?: string;
   createdAt: string;
 };
@@ -93,6 +95,20 @@ export type EvidenceRecord = {
   archivedAt?: string;
 };
 
+export type ArtifactReference = {
+  schemaVersion: 1;
+  id: string;
+  kind: "document" | "email" | "website" | "repository" | "other";
+  label: string;
+  uri?: string;
+  detail?: string;
+  careerLibraryItemIds: string[];
+  evidenceIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string;
+};
+
 export type CareerLibraryItem = {
   id: string;
   type: CareerLibraryItemType;
@@ -116,9 +132,10 @@ export type CareerLibraryDocument = {
 };
 
 export type CareerLibraryStore = {
-  version: 2;
+  version: 3;
   items: CareerLibraryItem[];
   evidenceRecords: EvidenceRecord[];
+  artifactReferences: ArtifactReference[];
 };
 
 export type ResumeProvenanceStatus =
@@ -137,6 +154,7 @@ export type ResumeLibraryReference = {
   canonicalRevisionId?: string;
   canonicalTextAtLink?: string;
   evidenceIds?: string[];
+  artifactIds?: string[];
   variantId?: string;
   provenanceStatus?: ResumeProvenanceStatus;
 };
@@ -181,6 +199,7 @@ export type ResumeDesignSettings = {
 export type ResumeSnapshotSource = {
   libraryItemId: string;
   evidenceIds: string[];
+  artifactIds?: string[];
   variantId?: string;
   canonicalRevisionId: string;
   canonicalTextAtSubmission: string;
