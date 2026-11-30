@@ -16,7 +16,7 @@ live preview and browser-based printing.
 
 ### Phase 1 — Evidence & Portability
 - [x] **1A Alpha** — Evidence records, provenance, verification states
-- [ ] **1B Bravo** — Approved wording variants and artifact references
+- [x] **1B Bravo** — Approved wording variants and artifact references
 - [ ] **1C Charlie** — Resume and career-data exports
 - [ ] **1D Delta** — Round-trip and evidence/export hardening
 
