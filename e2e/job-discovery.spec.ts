@@ -32,6 +32,7 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
         }] : [],
       },
     });
+
   });
   await page.goto("/job-discovery");
   await expect(page.getByText("1 enabled", { exact: false })).toBeVisible();
@@ -44,4 +45,26 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
   await page.getByRole("button", { name: "Dismiss", exact: true }).click();
   await page.getByRole("button", { name: "Dismissed", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Accountant" })).toBeVisible();
+});
+
+test("persists discovery status through the real API and a failed refresh", async ({ page }) => {
+  test.skip(process.env.RESUME_RATT_E2E_PRODUCTION === "true", "Discovery is development-only.");
+  await page.goto("/job-discovery");
+  await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Saved", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Saved", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Refresh Jobs" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText('Provider "ashby" is not implemented.');
+  await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
+  const response = await page.request.get("/api/job-discovery");
+  expect(response.ok()).toBe(true);
+  const persisted = await response.json() as {
+    jobs: Array<{ job: { status: string } }>;
+  };
+  expect(persisted.jobs[0]?.job.status).toBe("saved");
 });

@@ -157,6 +157,83 @@ test("round-trips a Markdown résumé through review and Career Library export/i
   await expect(page.locator(".resume-paper-page")).not.toContainText(stableId!);
 });
 
+test("preserves project description and accomplishments through a Markdown round trip", async ({
+  page,
+}) => {
+  await page.goto("/resume");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.getByRole("button", { name: "Add project", exact: true }).click();
+  await page.getByRole("button", { name: "Project 1" }).click();
+  await page.getByLabel("Project name").fill("Reliability Dashboard");
+  await page.getByLabel("Description", { exact: true }).fill("Tracks service health.");
+  await page.getByRole("button", { name: "Add bullet" }).click();
+  await page.getByPlaceholder("Describe an accomplishment").fill(
+    "Reduced incident response time: 20%.",
+  );
+  await page.getByRole("button", { name: "Add project", exact: true }).click();
+  await page.getByRole("button", { name: "Project 2" }).click();
+  await page.getByLabel("Project name").last().fill("Monitoring Toolkit");
+  await page.getByRole("button", { name: "Add bullet" }).last().click();
+  await page.getByPlaceholder("Describe an accomplishment").last().fill("Built health checks.");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+  const exported = await readFile((await (await downloadPromise).path())!, "utf8");
+  expect(exported).toContain("Description: Tracks service health.");
+  expect(exported).toContain("- Reduced incident response time: 20%.");
+
+  await page.getByRole("button", { name: "New draft" }).click();
+  await page.getByRole("button", { name: /Career Library/ }).click();
+  const library = page.getByRole("region", { name: /Career Library/ });
+  await library.getByRole("button", { name: "Import Resume" }).click();
+  await library.getByLabel("Choose Markdown / JSON").setInputFiles({
+    name: "resume.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from(exported),
+  });
+  await library.getByRole("button", { name: "Approve and save selected items" }).click();
+  await expect(page.locator(".resume-paper-page")).toContainText("Tracks service health.");
+  await expect(page.locator(".resume-paper-page")).toContainText(
+    "Reduced incident response time: 20%.",
+  );
+  await expect(page.locator(".resume-paper-page")).toContainText("Built health checks.");
+  await page.reload();
+  await expect(page.locator(".resume-paper-page")).toContainText(
+    "Reduced incident response time: 20%.",
+  );
+  await page.getByRole("button", { name: "Monitoring Toolkit" }).click();
+  await expect(page.getByPlaceholder("Describe an accomplishment").last()).toHaveValue("Built health checks.");
+  await expect(page.getByLabel("Description", { exact: true }).last()).toHaveValue("");
+});
+
+test("retains a draft edit when navigating away immediately", async ({ page }) => {
+  await page.goto("/resume");
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.getByLabel("Full name").fill("Quick Navigation Candidate");
+  await page.goto("/dashboard");
+  await page.goto("/resume");
+  await expect(page.getByLabel("Full name")).toHaveValue("Quick Navigation Candidate");
+});
+
+test("reuses library evidence across independently editable drafts after reload", async ({ page }) => {
+  const library = await openCareerLibrary(page);
+  await addLibraryItem(library, "summary", "Canonical reliability evidence");
+  await library.locator("article").filter({ hasText: "summary · unverified" })
+    .getByRole("button", { name: "Add to resume" }).click();
+  await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+  await page.getByRole("textbox", { name: "Summary" }).fill("Application-specific wording");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+
+  await page.getByLabel("Resume draft").selectOption({ label: "My Resume" });
+  await expect(page.getByRole("textbox", { name: "Summary" })).toHaveValue("Canonical reliability evidence");
+  await page.reload();
+  await page.getByLabel("Resume draft").selectOption({ label: "My Resume copy" });
+  await expect(page.getByRole("textbox", { name: "Summary" })).toHaveValue("Application-specific wording");
+  await page.getByRole("button", { name: /Career Library/ }).click();
+  await expect(page.getByRole("region", { name: /Career Library/ }).locator("article")
+    .filter({ hasText: "summary · unverified" }).getByLabel("Canonical text"))
+    .toHaveValue("Canonical reliability evidence");
+});
+
 test("saves a revisioned draft and exports only visible presentation fields", async ({
   page,
 }) => {
@@ -398,6 +475,144 @@ test("freezes submitted content and compares its evidence with the current Caree
   await expect(reloadedSnapshot).toContainText(
     "Evidence text after the submission",
   );
+  const snapshotExports = reloadedSnapshot.locator('[aria-label="Export Submitted Snapshot"]');
+  for (const format of ["Plain Text", "JSON", "PDF"] as const) {
+    const downloadPromise = page.waitForEvent("download");
+    await snapshotExports.getByRole("button", { name: format, exact: true }).click();
+    const content = await readFile((await (await downloadPromise).path())!);
+    const text = format === "PDF" ? extractPdfText(content) : content.toString("utf8");
+    if (format === "PDF") expect(content.subarray(0, 4).toString()).toBe("%PDF");
+    expect(text).toContain("Evidence text at submission");
+    expect(text).not.toContain("Working draft wording after submission");
+    expect(text).not.toContain("Evidence text after the submission");
+  }
+});
+
+test("does not attribute hidden or cleared evidence to a submitted snapshot", async ({ page }) => {
+  const library = await openCareerLibrary(page);
+  await addLibraryItem(library, "skill", "Hidden synthetic skill");
+  await library.locator("article").filter({ hasText: "skill · unverified" })
+    .getByRole("button", { name: "Add to resume" }).click();
+  await page.getByRole("button", { name: /Page structure/ }).click();
+  await page.getByRole("button", { name: "Hide Skills" }).click();
+  await page.getByLabel("Target job or application ID").fill("hidden-evidence-test");
+  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  const submitted = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Submitted Snapshots" }),
+  });
+  await expect(submitted).toContainText("This snapshot has no linked Career Library evidence.");
+  await expect(submitted.locator(".resume-paper-page")).not.toContainText("Hidden synthetic skill");
+  await page.reload();
+  const snapshotId = await page.getByRole("option", { name: /hidden-evidence-test/ }).getAttribute("value");
+  expect(snapshotId).toBeTruthy();
+  await page.getByLabel("Submitted Snapshot").selectOption(snapshotId!);
+  await expect(submitted).toContainText("This snapshot has no linked Career Library evidence.");
+  await page.getByRole("button", { name: /Page structure/ }).click();
+  await page.getByRole("button", { name: "Show Skills" }).click();
+  await page.getByRole("textbox", { name: /^Skills/ }).fill("");
+  await page.getByLabel("Target job or application ID").fill("cleared-evidence-test");
+  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await expect(submitted).toContainText("This snapshot has no linked Career Library evidence.");
+});
+
+test("records only retained summary and skill evidence after editing and reopening", async ({ page }) => {
+  const library = await openCareerLibrary(page);
+  for (const [type, text] of [
+    ["summary", "First summary passage"],
+    ["summary", "Second summary passage"],
+    ["skill", "Python"],
+    ["skill", "Linux"],
+  ] as const) {
+    await addLibraryItem(library, type, text);
+    await library.locator("article").filter({ hasText: `${type} · unverified` })
+      .last().getByRole("button", { name: "Add to resume" }).click();
+  }
+  await page.getByRole("textbox", { name: "Summary" }).fill("Second summary passage");
+  await page.getByPlaceholder("Research, Figma, Prototyping").fill("Linux");
+  await page.getByLabel("Target job or application ID").fill("edited-evidence-test");
+  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Summary" })).toHaveValue("Second summary passage");
+  await expect(page.getByPlaceholder("Research, Figma, Prototyping")).toHaveValue("Linux");
+
+  const snapshot = await page.evaluate(() => {
+    const raw = localStorage.getItem("resume-ratt:drafts");
+    if (!raw) throw new Error("Missing draft store.");
+    const store = JSON.parse(raw) as {
+      snapshots: Array<{
+        targetApplicationId: string;
+        sources: Array<{ canonicalTextAtSubmission: string }>;
+      }>;
+    };
+    return store.snapshots.find((item) => item.targetApplicationId === "edited-evidence-test");
+  });
+  expect(snapshot?.sources.map((source) => source.canonicalTextAtSubmission)).toEqual([
+    "Second summary passage", "Linux",
+  ]);
+  const submitted = page.locator("section").filter({
+    has: page.getByRole("heading", { name: "Submitted Snapshots" }),
+  });
+  const snapshotId = await page.getByRole("option", { name: /edited-evidence-test/ }).getAttribute("value");
+  expect(snapshotId).toBeTruthy();
+  await page.getByLabel("Submitted Snapshot").selectOption(snapshotId!);
+  const download = page.waitForEvent("download");
+  await submitted.getByRole("button", { name: "Markdown", exact: true }).click();
+  const markdown = await readFile((await (await download).path())!, "utf8");
+  expect(markdown).toContain("Second summary passage");
+  expect(markdown).toContain("Linux");
+  expect(markdown).not.toContain("First summary passage");
+  expect(markdown).not.toContain("Python");
+
+  await page.getByRole("button", { name: /Career Library/ }).click();
+  await library.locator("article").filter({ hasText: "summary · unverified" })
+    .first().getByRole("button", { name: "Add to resume" }).click();
+  await expect(page.getByRole("textbox", { name: "Summary" })).toHaveValue(
+    "Second summary passage\n\nFirst summary passage",
+  );
+  await library.locator("article").filter({ hasText: "skill · unverified" })
+    .first().getByRole("button", { name: "Add to resume" }).click();
+  await expect(page.getByPlaceholder("Research, Figma, Prototyping")).toHaveValue("Linux, Python");
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Summary" })).toHaveValue(
+    "Second summary passage\n\nFirst summary passage",
+  );
+  const reopened = await page.evaluate(() => {
+    const raw = localStorage.getItem("resume-ratt:drafts");
+    if (!raw) throw new Error("Missing draft store.");
+    const store = JSON.parse(raw) as {
+      activeDraftId: string;
+      drafts: Array<{
+        id: string;
+        resume: { careerLibraryReferences: Array<{ canonicalTextAtLink: string; resumeText: string }> };
+      }>;
+      snapshots: Array<{
+        targetApplicationId: string;
+        sources: Array<{ canonicalTextAtSubmission: string }>;
+      }>;
+    };
+    return {
+      references: store.drafts.find((draft) => draft.id === store.activeDraftId)
+        ?.resume.careerLibraryReferences,
+      sources: store.snapshots.find((item) => item.targetApplicationId === "edited-evidence-test")
+        ?.sources.map((source) => source.canonicalTextAtSubmission),
+    };
+  });
+  expect(reopened.references).toHaveLength(4);
+  expect(reopened.references?.map(({ canonicalTextAtLink, resumeText }) =>
+    [canonicalTextAtLink, resumeText],
+  )).toEqual([
+    ["First summary passage", "First summary passage"],
+    ["Second summary passage", "Second summary passage"],
+    ["Python", "Python"],
+    ["Linux", "Linux"],
+  ]);
+  expect(reopened.sources).toEqual(["Second summary passage", "Linux"]);
+  await page.getByLabel("Submitted Snapshot").selectOption(snapshotId!);
+  const savedAgain = page.waitForEvent("download");
+  await submitted.getByRole("button", { name: "Markdown", exact: true }).click();
+  const savedMarkdown = await readFile((await (await savedAgain).path())!, "utf8");
+  expect(savedMarkdown).not.toContain("First summary passage");
+  expect(savedMarkdown).not.toContain("Python");
 });
 
 test("rejects malformed Career Library Markdown and JSON without saving data", async ({
@@ -568,7 +783,7 @@ async function addLibraryItem(
   type: string,
   text: string,
 ) {
-  await library.getByRole("combobox", { name: "Type" }).selectOption(type);
+  await library.getByRole("combobox", { name: "Type" }).first().selectOption(type);
   await library
     .getByRole("textbox", { name: "Canonical text" })
     .first()

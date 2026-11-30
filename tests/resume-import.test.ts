@@ -106,7 +106,7 @@ TypeScript, Testing`);
       [
         "experience",
         "Experience",
-        "### Engineer — Example Co\nLocation: Remote\nDates: 2020 – Present\nImproved service uptime.",
+        "### Engineer — Example Co\nLocation: Remote\nDates: 2020 – Present\n- Improved service uptime.",
       ],
       ["skill", "Skills", "TypeScript, Testing"],
     ]);

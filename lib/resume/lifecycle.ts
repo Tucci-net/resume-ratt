@@ -39,7 +39,25 @@ export function updateDraftPresentationReferences(
   previous: ResumeContent,
   updated: ResumeContent,
 ): ResumeContent {
+  const previousReferences = new Map(
+    previous.careerLibraryReferences.map((reference) => [reference.libraryItemId, reference]),
+  );
+  const sectionsWithNewReferences = new Set(
+    updated.careerLibraryReferences
+      .filter((reference) => {
+        const previousReference = previousReferences.get(reference.libraryItemId);
+        return !previousReference ||
+          (!previousReference.resumeText.trim() && Boolean(reference.resumeText.trim()));
+      })
+      .map((reference) => reference.section),
+  );
   const references = updated.careerLibraryReferences.map((reference) => {
+    if (
+      (reference.section === "summary" || reference.section === "skills") &&
+      sectionsWithNewReferences.has(reference.section)
+    ) {
+      return reference;
+    }
     const resumeText = getPresentationText(previous, updated, reference);
     return resumeText === reference.resumeText
       ? reference
@@ -96,9 +114,13 @@ export function createResumeSnapshot(
   if (!target) throw new Error("Enter a target job or application ID before submitting.");
 
   const itemsById = new Map(items.map((item) => [item.id, item]));
+  const visibleSections = new Set(
+    draft.sections.filter((section) => section.visible).map((section) => section.id),
+  );
   const sources: ResumeSnapshotSource[] = [];
   const seen = new Set<string>();
   for (const reference of draft.resume.careerLibraryReferences) {
+    if (!visibleSections.has(reference.section) || !reference.resumeText.trim()) continue;
     if (seen.has(reference.libraryItemId)) continue;
     seen.add(reference.libraryItemId);
     const item = itemsById.get(reference.libraryItemId);
@@ -148,12 +170,14 @@ function getPresentationText(
         previous.summary,
         updated.summary,
         reference.resumeText,
+        /\n\s*\n/,
       );
     case "skills":
       return extractEditedReferenceText(
         previous.skills,
         updated.skills,
         reference.resumeText,
+        /[,\n]/,
       );
     case "experience": {
       const currentEntry = updated.experience.find(
@@ -177,13 +201,14 @@ function getPresentationText(
         if (oldIndex >= 0) {
           const oldEntry = previous.experience[oldIndex]!;
           const bulletIndex = oldEntry.accomplishments.indexOf(reference.resumeText);
-          return (
-            updated.experience[oldIndex]?.accomplishments[bulletIndex] ??
-            reference.resumeText
-          );
+          const currentEntry = updated.experience.find((entry) => entry.id === oldEntry.id);
+          if (!currentEntry) return "";
+          if (currentEntry.accomplishments.includes(reference.resumeText)) return reference.resumeText;
+          if (currentEntry.accomplishments.length < oldEntry.accomplishments.length) return "";
+          return currentEntry.accomplishments[bulletIndex] ?? "";
         }
       }
-      return reference.resumeText;
+      return reference.type === "experience" ? "" : reference.resumeText;
     }
     case "education":
       return serializeEntry(
@@ -207,7 +232,9 @@ function extractEditedReferenceText(
   previousText: string,
   updatedText: string,
   referenceText: string,
+  separator: RegExp,
 ): string {
+  if (!referenceText) return "";
   if (previousText === referenceText) return updatedText;
   const start = previousText.indexOf(referenceText);
   if (start < 0) return referenceText;
@@ -219,6 +246,28 @@ function extractEditedReferenceText(
     updatedText.length >= prefix.length + suffix.length
   ) {
     return updatedText.slice(prefix.length, updatedText.length - suffix.length);
+  }
+  const split = (value: string) =>
+    value.split(separator).map((part) => part.trim()).filter(Boolean);
+  const previousParts = split(previousText);
+  const referenceParts = split(referenceText);
+  const matchingIndexes = referenceParts.length === 0 ? [] : previousParts.flatMap((_, index) =>
+    referenceParts.every((part, offset) => previousParts[index + offset] === part)
+      ? [index]
+      : [],
+  );
+  if (matchingIndexes.length === 1) {
+    const referenceIndex = matchingIndexes[0]!;
+    const remaining = previousParts.filter((_, index) =>
+      index < referenceIndex || index >= referenceIndex + referenceParts.length,
+    );
+    const updatedParts = split(updatedText);
+    if (
+      remaining.length === updatedParts.length &&
+      remaining.every((part, index) => part === updatedParts[index])
+    ) {
+      return "";
+    }
   }
   return referenceText;
 }

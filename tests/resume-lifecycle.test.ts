@@ -93,6 +93,196 @@ describe("Career Library and résumé lifecycle boundaries", () => {
     expect(getStaleResumeReferences(resume, [item])).toEqual([]);
   });
 
+  it("clears linked experience wording when its role or accomplishment is removed", () => {
+    const previous = {
+      ...INITIAL_RESUME,
+      experience: [{
+        id: item.id, employer: "Example Co", jobTitle: "Engineer", location: "",
+        startDate: "", endDate: "", currentRole: false, accomplishments: ["Maintained systems"],
+      }],
+      careerLibraryReferences: [
+        {
+          libraryItemId: item.id, type: "experience" as const, section: "experience" as const,
+          relationship: "reference" as const, resumeText: item.canonicalText,
+        },
+        {
+          libraryItemId: "accomplishment-1", type: "accomplishment" as const, section: "experience" as const,
+          relationship: "reference" as const, resumeText: "Maintained systems",
+        },
+      ],
+    };
+    const removed = updateDraftPresentationReferences(previous, { ...previous, experience: [] });
+    expect(removed.careerLibraryReferences.map((reference) => reference.resumeText)).toEqual(["", ""]);
+  });
+
+  it("does not retarget an evidence link when an earlier accomplishment is removed", () => {
+    const previous = {
+      ...INITIAL_RESUME,
+      experience: [{
+        id: "role-1", employer: "Example Co", jobTitle: "Engineer", location: "",
+        startDate: "", endDate: "", currentRole: false,
+        accomplishments: ["First result", "Second result"],
+      }],
+      careerLibraryReferences: ["First result", "Second result"].map((text, index) => ({
+        libraryItemId: `item-${index}`, type: "accomplishment" as const,
+        section: "experience" as const, relationship: "reference" as const, resumeText: text,
+      })),
+    };
+    const updated = updateDraftPresentationReferences(previous, {
+      ...previous,
+      experience: [{ ...previous.experience[0]!, accomplishments: ["Second result"] }],
+    });
+    expect(updated.careerLibraryReferences.map((reference) => reference.resumeText)).toEqual([
+      "", "Second result",
+    ]);
+  });
+
+  it("keeps existing summary and skill links unchanged when adding other library items", () => {
+    const makeReference = (text: string, type: "summary" | "skill") => ({
+      libraryItemId: text,
+      type,
+      section: type === "skill" ? "skills" as const : "summary" as const,
+      relationship: "reference" as const,
+      resumeText: text,
+    });
+    const previous = {
+      ...INITIAL_RESUME,
+      summary: "First summary",
+      skills: "Python",
+      careerLibraryReferences: [
+        makeReference("First summary", "summary"),
+        makeReference("Python", "skill"),
+      ],
+    };
+    const updated = updateDraftPresentationReferences(previous, {
+      ...previous,
+      summary: "First summary\n\nSecond summary",
+      skills: "Python, Linux",
+      careerLibraryReferences: [
+        ...previous.careerLibraryReferences,
+        makeReference("Second summary", "summary"),
+        makeReference("Linux", "skill"),
+      ],
+    });
+    expect(updated.careerLibraryReferences.map((reference) => reference.resumeText)).toEqual([
+      "First summary", "Python", "Second summary", "Linux",
+    ]);
+  });
+
+  it("omits a removed summary passage from submitted sources while retaining the other passage", () => {
+    const summaries = ["First summary", "Second summary"];
+    const previous = {
+      ...INITIAL_RESUME,
+      summary: summaries.join("\n\n"),
+      careerLibraryReferences: summaries.map((text, index) => ({
+        libraryItemId: `summary-${index}`,
+        type: "summary" as const,
+        section: "summary" as const,
+        relationship: "reference" as const,
+        resumeText: text,
+        canonicalTextAtLink: text,
+      })),
+    };
+    const updated = updateDraftPresentationReferences(previous, {
+      ...previous,
+      summary: summaries[1]!,
+    });
+    expect(updated.careerLibraryReferences.map((reference) => reference.resumeText)).toEqual([
+      "", "Second summary",
+    ]);
+
+    const draft = createInitialResumeDraftStore().drafts[0]!;
+    draft.resume = updated;
+    const snapshot = createResumeSnapshot(draft, [], "application-1");
+    expect(snapshot.sources.map((source) => source.libraryItemId)).toEqual(["summary-1"]);
+  });
+
+  it("clears a removed skill link without clearing the remaining skill", () => {
+    const previous = {
+      ...INITIAL_RESUME,
+      skills: "Python, Linux",
+      careerLibraryReferences: ["Python", "Linux"].map((text, index) => ({
+        libraryItemId: `skill-${index}`,
+        type: "skill" as const,
+        section: "skills" as const,
+        relationship: "reference" as const,
+        resumeText: text,
+      })),
+    };
+    const updated = updateDraftPresentationReferences(previous, {
+      ...previous,
+      skills: "Linux",
+    });
+    expect(updated.careerLibraryReferences.map((reference) => reference.resumeText)).toEqual([
+      "", "Linux",
+    ]);
+  });
+
+  it("clears a linked summary that spans multiple paragraphs when removed", () => {
+    const text = "First paragraph.\n\nSecond paragraph.";
+    const previous = {
+      ...INITIAL_RESUME,
+      summary: `${text}\n\nRetained passage`,
+      careerLibraryReferences: [{
+        libraryItemId: "summary-1",
+        type: "summary" as const,
+        section: "summary" as const,
+        relationship: "reference" as const,
+        resumeText: text,
+      }],
+    };
+    const updated = updateDraftPresentationReferences(previous, {
+      ...previous,
+      summary: "Retained passage",
+    });
+    expect(updated.careerLibraryReferences[0]?.resumeText).toBe("");
+  });
+
+  it("does not retarget a cleared summary link when new text is entered", () => {
+    const previous = {
+      ...INITIAL_RESUME,
+      summary: "Original evidence",
+      careerLibraryReferences: [{
+        libraryItemId: "summary-1",
+        type: "summary" as const,
+        section: "summary" as const,
+        relationship: "reference" as const,
+        resumeText: "Original evidence",
+      }],
+    };
+    const cleared = updateDraftPresentationReferences(previous, { ...previous, summary: "" });
+    const edited = updateDraftPresentationReferences(cleared, { ...cleared, summary: "Unrelated wording" });
+    expect(edited.careerLibraryReferences[0]?.resumeText).toBe("");
+  });
+
+  it("preserves existing wording when a cleared library link is reused", () => {
+    const previous = {
+      ...INITIAL_RESUME,
+      summary: "Retained passage",
+      careerLibraryReferences: [
+        {
+          libraryItemId: "removed", type: "summary" as const, section: "summary" as const,
+          relationship: "reference" as const, resumeText: "",
+        },
+        {
+          libraryItemId: "retained", type: "summary" as const, section: "summary" as const,
+          relationship: "reference" as const, resumeText: "Retained passage",
+        },
+      ],
+    };
+    const updated = updateDraftPresentationReferences(previous, {
+      ...previous,
+      summary: "Retained passage\n\nReused passage",
+      careerLibraryReferences: [
+        { ...previous.careerLibraryReferences[0]!, resumeText: "Reused passage" },
+        previous.careerLibraryReferences[1]!,
+      ],
+    });
+    expect(updated.careerLibraryReferences.map((reference) => reference.resumeText)).toEqual([
+      "Reused passage", "Retained passage",
+    ]);
+  });
+
   it("promotes draft wording only as a proposed variant, preserving canonical evidence", () => {
     const result = proposeCareerLibraryVariant(
       item,
