@@ -15,7 +15,7 @@ live preview and browser-based printing.
 - [x] **0E Echo** — Full Resume Lifecycle implementation, Clean PDF Rendering
 
 ### Phase 1 — Evidence & Portability
-- [ ] **1A Alpha** — Evidence records, provenance, verification states
+- [x] **1A Alpha** — Evidence records, provenance, verification states
 - [ ] **1B Bravo** — Approved wording variants and artifact references
 - [ ] **1C Charlie** — Resume and career-data exports
 - [ ] **1D Delta** — Round-trip and evidence/export hardening
@@ -57,18 +57,23 @@ include Saved Job → Tailored Draft functionality.
 
 - Resume drafts, Career Library data, and submitted snapshots are stored in
   browser-local storage. Their authority boundaries are intentional:
-  - **Career Library — Canonical Career Evidence:** factual claims and evidence
-    IDs, with versioned canonical revisions and proposed wording variants.
+  - **Career Library — Canonical Career Evidence:** factual claims linked to
+    separate, stable-ID Evidence Records, with versioned canonical revisions
+    and proposed wording variants. Legacy source text is retained and marked
+    legacy-derived; missing evidence references remain visible.
   - **Working Draft — Application Presentation:** a mutable, materialized
     presentation snapshot with selected evidence IDs, wording, layout, and
-    source revisions. Its duplicated content is intentional for versioning,
-    application reproducibility, and auditability; draft edits never silently
-    change canonical evidence.
+    source revisions. Changed linked wording is marked ambiguous until the user
+    explicitly confirms it. Its duplicated content is intentional for
+    versioning, application reproducibility, and auditability; draft edits
+    never silently change canonical evidence.
   - **Submitted Snapshot — Immutable History:** submission content and the
     exact Career Library IDs, evidence IDs, variants, canonical revisions, and
     evidence text used at submission. Later draft or Career Library edits do
-    not rewrite a snapshot. Hidden sections are retained in the snapshot's
-    draft content but excluded from its submitted evidence list and exports.
+    not rewrite a snapshot. Newly created snapshots record evidence provenance;
+    older snapshots remain unchanged. Hidden sections are retained in the
+    snapshot's draft content but excluded from its submitted evidence list and
+    exports.
 - Canonical revisions changing flag linked working drafts as stale without
   rewriting their presentation. Draft wording can be kept draft-only or
   explicitly proposed as a Career Library wording variant.
@@ -94,8 +99,8 @@ include Saved Job → Tailored Draft functionality.
   not currently re-import Resume Ratt's own JSON export; use Markdown for that
   round trip.
 - **Export Career Data** is separate from Resume export and downloads the
-  canonical Career Library as a Markdown vault or JSON. A backup archive is
-  not yet available.
+  canonical Career Library, Evidence Records, and claim links as a Markdown
+  vault or versioned JSON. A complete backup archive is not yet available.
 - PDF files are generated directly from resume presentation data with
   selectable text, Letter page dimensions, fixed margins, no app chrome, and
   fixed PDF metadata dates. PDF export does not use browser printing.

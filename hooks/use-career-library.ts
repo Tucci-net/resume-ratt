@@ -2,23 +2,38 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  parseCareerLibraryJson,
-  serializeCareerLibraryJson,
-} from "@/lib/career-library/format";
-import type { CareerLibraryItem } from "@/lib/resume/model";
+  parseCareerLibraryStore,
+  serializeCareerLibraryStore,
+} from "@/lib/career-library/persistence";
+import type {
+  CareerLibraryItem,
+  EvidenceRecord,
+} from "@/lib/resume/model";
 
 export const CAREER_LIBRARY_STORAGE_KEY = "resume-ratt:career-library";
 
 export function useCareerLibrary() {
   const [items, setItems] = useState<CareerLibraryItem[]>([]);
+  const [evidenceRecords, setEvidenceRecords] = useState<EvidenceRecord[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [recoveryRequired, setRecoveryRequired] = useState(false);
   const [error, setError] = useState("");
+  const [migrationWarnings, setMigrationWarnings] = useState<string[]>([]);
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(CAREER_LIBRARY_STORAGE_KEY);
-      setItems(saved ? parseCareerLibraryJson(saved) : []);
+      if (saved) {
+        const parsed = parseCareerLibraryStore(saved);
+        setItems(parsed.store.items);
+        setEvidenceRecords(parsed.store.evidenceRecords);
+        setMigrationWarnings([
+          ...(parsed.migrated
+            ? ["Legacy Career Library data was migrated; source and verification details were retained."]
+            : []),
+          ...parsed.warnings,
+        ]);
+      }
     } catch (loadError) {
       setRecoveryRequired(true);
       setError(
@@ -36,9 +51,9 @@ export function useCareerLibrary() {
     try {
       window.localStorage.setItem(
         CAREER_LIBRARY_STORAGE_KEY,
-        serializeCareerLibraryJson(items),
+        serializeCareerLibraryStore({ version: 2, items, evidenceRecords }),
       );
-      setError("");
+      if (migrationWarnings.length === 0) setError("");
     } catch (saveError) {
       setError(
         saveError instanceof Error
@@ -46,7 +61,7 @@ export function useCareerLibrary() {
           : "Career Library changes could not be saved in this browser.",
       );
     }
-  }, [items, isLoaded, recoveryRequired]);
+  }, [items, evidenceRecords, isLoaded, recoveryRequired, migrationWarnings.length]);
 
   const updateItems = useCallback(
     (update: (current: CareerLibraryItem[]) => CareerLibraryItem[]) => {
@@ -55,19 +70,31 @@ export function useCareerLibrary() {
     [],
   );
 
+  const updateEvidenceRecords = useCallback(
+    (update: (current: EvidenceRecord[]) => EvidenceRecord[]) => {
+      setEvidenceRecords((current) => update(current));
+    },
+    [],
+  );
+
   const startFreshAfterRecovery = useCallback(() => {
     setItems([]);
+    setEvidenceRecords([]);
     setError("");
+    setMigrationWarnings([]);
     setRecoveryRequired(false);
   }, []);
 
   return {
     items,
+    evidenceRecords,
     isLoaded,
     recoveryRequired,
     error,
+    migrationWarnings,
     setError,
     updateItems,
+    updateEvidenceRecords,
     startFreshAfterRecovery,
   };
 }

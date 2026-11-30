@@ -6,12 +6,18 @@ import { Download, FileText, Plus, Trash2, Upload, X } from "lucide-react";
 import { AccordionSection } from "@/components/features/accordion-section";
 import type { useCareerLibrary } from "@/hooks/use-career-library";
 import {
-  parseCareerLibraryJson,
-  parseCareerLibraryMarkdown,
+  parseCareerLibraryJsonDocument,
+  parseCareerLibraryMarkdownDocument,
   serializeCareerLibraryJson,
   serializeCareerLibraryMarkdown,
 } from "@/lib/career-library/format";
-import { reconcileCareerLibraryItems } from "@/lib/career-library/merge";
+import {
+  mergeCareerLibraryStore,
+} from "@/lib/career-library/merge";
+import {
+  findUnresolvedEvidence,
+  migrateLegacyEvidence,
+} from "@/lib/career-library/persistence";
 import { proposeCareerLibraryVariant } from "@/lib/resume/lifecycle";
 import { splitResumeItems } from "@/lib/resume/format";
 import {
@@ -24,6 +30,9 @@ import type {
   CareerLibraryItem,
   CareerLibraryItemType,
   CareerLibraryVerificationStatus,
+  EvidenceRecord,
+  EvidenceSourceType,
+  EvidenceVerificationStatus,
   ResumeContent,
   ResumeLibraryReference,
   ResumeSectionId,
@@ -44,6 +53,18 @@ const STATUSES: CareerLibraryVerificationStatus[] = [
   "self-verified",
   "verified",
 ];
+const EVIDENCE_SOURCE_TYPES: EvidenceSourceType[] = [
+  "document",
+  "website",
+  "repository",
+  "user-attestation",
+  "other",
+];
+const EVIDENCE_STATUSES: EvidenceVerificationStatus[] = [
+  "unverified",
+  "self-verified",
+  "verified",
+];
 const INPUT_CLASS =
   "mt-1 w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-neutral-700";
 
@@ -60,11 +81,14 @@ export function CareerLibraryPanel({
 }) {
   const {
     items,
+    evidenceRecords,
     isLoaded,
     recoveryRequired,
     error,
+    migrationWarnings,
     setError,
     updateItems,
+    updateEvidenceRecords,
     startFreshAfterRecovery,
   } = careerLibrary;
   const [newType, setNewType] =
@@ -75,6 +99,13 @@ export function CareerLibraryPanel({
   const [newMetrics, setNewMetrics] = useState("");
   const [newSource, setNewSource] = useState("");
   const [newRestricted, setNewRestricted] = useState(false);
+  const [evidenceTargetItemId, setEvidenceTargetItemId] = useState("");
+  const [evidenceSourceType, setEvidenceSourceType] =
+    useState<EvidenceSourceType>("document");
+  const [evidenceLabel, setEvidenceLabel] = useState("");
+  const [evidenceReference, setEvidenceReference] = useState("");
+  const [evidenceExcerpt, setEvidenceExcerpt] = useState("");
+  const [existingEvidenceId, setExistingEvidenceId] = useState("");
   const [notice, setNotice] = useState("");
   const [isResumeImportOpen, setIsResumeImportOpen] = useState(false);
   const [resumeImportText, setResumeImportText] = useState("");
@@ -170,7 +201,8 @@ export function CareerLibraryPanel({
       libraryItemUpdatedAt: item.updatedAt,
       canonicalRevisionId: item.canonicalRevisionId ?? item.updatedAt,
       canonicalTextAtLink: item.canonicalText,
-      evidenceIds: [],
+      evidenceIds: [...(item.evidenceIds ?? [])],
+      provenanceStatus: wording === item.canonicalText ? "exact" : "ambiguous",
     };
 
     setResume((current) => {
@@ -304,6 +336,73 @@ export function CareerLibraryPanel({
     );
   }
 
+  function addEvidenceRecord() {
+    const item = items.find((entry) => entry.id === evidenceTargetItemId);
+    const label = evidenceLabel.trim();
+    if (!item || !label) {
+      setError("Choose a Career Library item and enter an Evidence Record label.");
+      return;
+    }
+    const now = new Date().toISOString();
+    const record: EvidenceRecord = {
+      schemaVersion: 1,
+      id: crypto.randomUUID(),
+      sourceType: evidenceSourceType,
+      label,
+      ...(evidenceReference.trim() ? { reference: evidenceReference.trim() } : {}),
+      ...(evidenceExcerpt.trim() ? { excerpt: evidenceExcerpt.trim() } : {}),
+      verificationStatus: "unverified",
+      createdAt: now,
+      updatedAt: now,
+    };
+    updateEvidenceRecords((current) => [...current, record]);
+    updateItem(item.id, {
+      evidenceIds: [...new Set([...(item.evidenceIds ?? []), record.id])],
+    });
+    setEvidenceLabel("");
+    setEvidenceReference("");
+    setEvidenceExcerpt("");
+    setError("");
+    setNotice("Evidence Record created and linked. It remains unverified until you review it.");
+  }
+
+  function linkExistingEvidence() {
+    const item = items.find((entry) => entry.id === evidenceTargetItemId);
+    const record = evidenceRecords.find((entry) => entry.id === existingEvidenceId);
+    if (!item || !record) {
+      setError("Choose a Career Library item and an Evidence Record.");
+      return;
+    }
+    if (item.evidenceIds?.includes(record.id)) {
+      setError("This Evidence Record is already linked to that Career Library item.");
+      return;
+    }
+    updateItem(item.id, {
+      evidenceIds: [...(item.evidenceIds ?? []), record.id],
+    });
+    setError("");
+    setNotice("Evidence Record linked. Its presence does not independently verify the claim.");
+  }
+
+  function updateEvidenceRecord(
+    id: string,
+    patch: Partial<EvidenceRecord>,
+  ) {
+    updateEvidenceRecords((current) =>
+      current.map((record) =>
+        record.id === id
+          ? { ...record, ...patch, id: record.id, updatedAt: new Date().toISOString() }
+          : record,
+      ),
+    );
+  }
+
+  function archiveEvidenceRecord(id: string) {
+    const now = new Date().toISOString();
+    updateEvidenceRecord(id, { archivedAt: now });
+    setNotice("Evidence Record archived; existing claim links are retained.");
+  }
+
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
@@ -316,13 +415,25 @@ export function CareerLibraryPanel({
         throw new Error("Choose a JSON or Markdown Career Library file.");
       }
       const imported = lowerName.endsWith(".json")
-        ? parseCareerLibraryJson(contents)
-        : parseCareerLibraryMarkdown(contents);
-      const reconciliation = reconcileCareerLibraryItems(items, imported);
-      updateItems(() => reconciliation.items);
+        ? parseCareerLibraryJsonDocument(contents)
+        : parseCareerLibraryMarkdownDocument(contents);
+      const migrated = migrateLegacyEvidence(
+        imported.items,
+        imported.evidenceRecords,
+      );
+      const reconciliation = mergeCareerLibraryStore(
+        { version: 2, items, evidenceRecords },
+        migrated,
+      );
+      updateItems(() => reconciliation.store.items);
+      updateEvidenceRecords(() => reconciliation.store.evidenceRecords);
+      const unresolved = findUnresolvedEvidence(
+        reconciliation.store.items,
+        reconciliation.store.evidenceRecords,
+      );
       setError("");
       setNotice(
-        `Imported ${reconciliation.added}, updated ${reconciliation.updated}, skipped ${reconciliation.skipped}, and protected ${reconciliation.conflicts} conflicting item${reconciliation.conflicts === 1 ? "" : "s"}.`,
+        `Imported ${reconciliation.added} items and ${reconciliation.evidenceAdded} Evidence Records, updated ${reconciliation.updated}, skipped ${reconciliation.skipped}, protected ${reconciliation.conflicts} conflicting items and ${reconciliation.evidenceConflicts} conflicting Evidence Records${unresolved.length ? `; ${unresolved.length} evidence reference${unresolved.length === 1 ? "" : "s"} need review` : ""}.`,
       );
     } catch (importError) {
       setError(
@@ -441,8 +552,8 @@ export function CareerLibraryPanel({
     try {
       const content =
         format === "json"
-          ? serializeCareerLibraryJson(items)
-          : serializeCareerLibraryMarkdown(items);
+          ? serializeCareerLibraryJson({ version: 2, items, evidenceRecords })
+          : serializeCareerLibraryMarkdown({ version: 2, items, evidenceRecords });
       downloadText(
         `resume-ratt-career-library.${format}`,
         content,
@@ -746,6 +857,106 @@ export function CareerLibraryPanel({
                 </button>
               </div>
 
+              {migrationWarnings.map((warning) => (
+                <p key={warning} role="status" className="text-sm text-amber-700 dark:text-amber-300">
+                  {warning}
+                </p>
+              ))}
+
+              <section className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+                <h3 className="font-medium">Evidence Records</h3>
+                <p className="mt-1 text-xs text-neutral-500">
+                  Records identify sources for claims. A link or self-reported status does not independently verify a claim.
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Field label="Career Library claim">
+                    <select
+                      aria-label="Career Library claim for evidence"
+                      value={evidenceTargetItemId}
+                      onChange={(event) => setEvidenceTargetItemId(event.target.value)}
+                      className={INPUT_CLASS}
+                    >
+                      <option value="">Choose a claim</option>
+                      {items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.type} · {item.canonicalText.slice(0, 60)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Source type">
+                    <select
+                      value={evidenceSourceType}
+                      onChange={(event) => setEvidenceSourceType(event.target.value as EvidenceSourceType)}
+                      className={INPUT_CLASS}
+                    >
+                      {EVIDENCE_SOURCE_TYPES.map((type) => (
+                        <option key={type} value={type}>{type}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Source label">
+                    <input
+                      aria-label="Evidence source label"
+                      value={evidenceLabel}
+                      onChange={(event) => setEvidenceLabel(event.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </Field>
+                  <Field label="Source reference or URI (optional)">
+                    <input
+                      aria-label="Evidence source reference"
+                      value={evidenceReference}
+                      onChange={(event) => setEvidenceReference(event.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </Field>
+                  <Field label="Excerpt or supporting detail (optional)">
+                    <textarea
+                      aria-label="Evidence excerpt"
+                      value={evidenceExcerpt}
+                      onChange={(event) => setEvidenceExcerpt(event.target.value)}
+                      rows={2}
+                      className={INPUT_CLASS}
+                    />
+                  </Field>
+                </div>
+                <button
+                  type="button"
+                  disabled={!items.length}
+                  onClick={addEvidenceRecord}
+                  className="mt-3 rounded-md border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50 dark:border-neutral-700"
+                >
+                  Create and link Evidence Record
+                </button>
+                {evidenceRecords.length > 0 && (
+                  <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                    <Field label="Link an existing Evidence Record">
+                      <select
+                        aria-label="Existing Evidence Record"
+                        value={existingEvidenceId}
+                        onChange={(event) => setExistingEvidenceId(event.target.value)}
+                        className={INPUT_CLASS}
+                      >
+                        <option value="">Choose an Evidence Record</option>
+                        {evidenceRecords.map((record) => (
+                          <option key={record.id} value={record.id}>
+                            {record.label} · {record.id}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <button
+                      type="button"
+                      onClick={linkExistingEvidence}
+                      className="rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700"
+                    >
+                      Link existing record
+                    </button>
+                  </div>
+                )}
+              </section>
+
               {items.length === 0 ? (
                 <p className="text-sm text-neutral-500">
                   No library items yet.
@@ -756,6 +967,11 @@ export function CareerLibraryPanel({
                     <li key={item.id}>
                       <CareerLibraryItemCard
                         item={item}
+                        evidenceRecords={evidenceRecords}
+                        onEvidenceStatus={(id, verificationStatus) =>
+                          updateEvidenceRecord(id, { verificationStatus })
+                        }
+                        onArchiveEvidence={archiveEvidenceRecord}
                         onUpdate={(patch) => updateItem(item.id, patch)}
                         onDelete={() =>
                           updateItems((current) =>
@@ -789,6 +1005,54 @@ export function CareerLibraryPanel({
                             {reference.relationship} · {reference.type} ·{" "}
                             {reference.resumeText}
                           </p>
+                          <p className="mt-1 text-xs">
+                            Provenance: {reference.provenanceStatus ?? "ambiguous"} ·{" "}
+                            {reference.evidenceIds?.length ?? 0} linked Evidence Record(s)
+                          </p>
+                          {reference.evidenceIds?.map((evidenceId) => {
+                            const evidence = evidenceRecords.find(
+                              (record) => record.id === evidenceId,
+                            );
+                            return (
+                              <p
+                                key={evidenceId}
+                                className={
+                                  !evidence || evidence.archivedAt
+                                    ? "mt-1 text-xs text-amber-700 dark:text-amber-300"
+                                    : "mt-1 text-xs"
+                                }
+                              >
+                                {evidence
+                                  ? `${evidence.label} · ${evidence.verificationStatus}${evidence.archivedAt ? " · archived" : ""}`
+                                  : `Missing Evidence Record: ${evidenceId}`}
+                              </p>
+                            );
+                          })}
+                          {reference.provenanceStatus === "ambiguous" && (
+                            <div className="mt-2">
+                              <p className="text-xs">
+                                This is an explicit user attestation, not independent verification. Evidence Records, when linked, remain separately labeled.
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResume((current) => ({
+                                    ...current,
+                                    careerLibraryReferences:
+                                      current.careerLibraryReferences.map((entry) =>
+                                        entry.libraryItemId === reference.libraryItemId
+                                          ? { ...entry, provenanceStatus: "user-confirmed" }
+                                          : entry,
+                                      ),
+                                  }));
+                                  setNotice("Draft wording marked user-confirmed. This does not change or verify the canonical Career Library claim.");
+                                }}
+                                className="mt-2 rounded-md border border-neutral-300 px-2.5 py-1.5 text-xs dark:border-neutral-700"
+                              >
+                                I confirm this draft wording is accurate
+                              </button>
+                            </div>
+                          )}
                           {differs && item && (
                             <div className="mt-2">
                               <p className="text-xs">
@@ -1107,11 +1371,20 @@ function markdownLinkTarget(value: string): string {
 
 function CareerLibraryItemCard({
   item,
+  evidenceRecords,
+  onEvidenceStatus,
+  onArchiveEvidence,
   onUpdate,
   onDelete,
   onInsert,
 }: {
   item: CareerLibraryItem;
+  evidenceRecords: EvidenceRecord[];
+  onEvidenceStatus: (
+    id: string,
+    status: EvidenceVerificationStatus,
+  ) => void;
+  onArchiveEvidence: (id: string) => void;
   onUpdate: (patch: Partial<CareerLibraryItem>) => void;
   onDelete: () => void;
   onInsert: (
@@ -1227,6 +1500,87 @@ function CareerLibraryItemCard({
           Restricted evidence · excluded by default during résumé import review.
         </p>
       )}
+      <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <h4 className="text-sm font-medium">Linked Evidence Records</h4>
+        {(item.evidenceIds ?? []).some((id) =>
+          evidenceRecords.some((record) => record.id === id && record.archivedAt),
+        ) && (
+          <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+            At least one linked Evidence Record is archived and no longer counts as current support. The claim-level status ({item.verificationStatus}) is retained separately.
+          </p>
+        )}
+        {(item.evidenceIds ?? []).length === 0 ? (
+          <p className="mt-1 text-xs text-neutral-500">
+            No Evidence Records linked. The claim-level verification status does not establish source provenance.
+          </p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {(item.evidenceIds ?? []).map((evidenceId) => {
+              const record = evidenceRecords.find((entry) => entry.id === evidenceId);
+              if (!record) {
+                return (
+                  <li key={evidenceId} className="text-xs text-amber-700 dark:text-amber-300">
+                    Missing Evidence Record: {evidenceId}. The original reference is retained for recovery.
+                  </li>
+                );
+              }
+              return (
+                <li
+                  key={record.id}
+                  className="rounded-md bg-neutral-50 p-2 text-sm dark:bg-neutral-800"
+                >
+                  <p className="font-medium">
+                    {record.label}
+                    {record.archivedAt ? " · archived" : ""}
+                  </p>
+                  <p className="text-xs text-neutral-500">
+                    {record.sourceType} · {record.verificationStatus} · ID {record.id}
+                  </p>
+                  {record.reference && (
+                    <p className="mt-1 break-all text-xs text-neutral-600 dark:text-neutral-300">
+                      Reference: {record.reference}
+                    </p>
+                  )}
+                  {record.excerpt && (
+                    <p className="mt-1 whitespace-pre-wrap text-xs text-neutral-600 dark:text-neutral-300">
+                      {record.excerpt}
+                    </p>
+                  )}
+                  {!record.archivedAt && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <label className="text-xs">
+                        Evidence status
+                        <select
+                          aria-label={`Evidence status for ${record.label}`}
+                          value={record.verificationStatus}
+                          onChange={(event) =>
+                            onEvidenceStatus(
+                              record.id,
+                              event.target.value as EvidenceVerificationStatus,
+                            )
+                          }
+                          className="ml-2 rounded border border-neutral-300 bg-transparent px-2 py-1 dark:border-neutral-700"
+                        >
+                          {EVIDENCE_STATUSES.map((status) => (
+                            <option key={status} value={status}>{status}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => onArchiveEvidence(record.id)}
+                        className="rounded border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700"
+                      >
+                        Archive Evidence Record
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
       <p className="mt-2 text-xs text-neutral-500">
         Updated {new Date(item.updatedAt).toLocaleString()}
       </p>
@@ -1244,6 +1598,31 @@ function CareerLibraryItemCard({
                   {variant.status}
                   {variant.sourceDraftId ? ` · proposed from ${variant.sourceDraftId}` : ""}
                 </p>
+                {(variant.evidenceIds ?? []).some((id) =>
+                  evidenceRecords.some(
+                    (record) => record.id === id && record.archivedAt,
+                  ),
+                ) && (
+                  <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                    Supporting evidence is archived and no longer counts as current support.
+                  </p>
+                )}
+                {(variant.evidenceIds ?? []).length > 0 && (
+                  <ul className="mt-1 space-y-1 text-xs text-neutral-500">
+                    {variant.evidenceIds?.map((evidenceId) => {
+                      const record = evidenceRecords.find(
+                        (entry) => entry.id === evidenceId,
+                      );
+                      return (
+                        <li key={evidenceId}>
+                          {record
+                            ? `${record.label} · ${record.verificationStatus}${record.archivedAt ? " · archived" : ""}`
+                            : `Missing Evidence Record: ${evidenceId}`}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
                 {variant.status === "proposed" && (
                   <button
                     type="button"

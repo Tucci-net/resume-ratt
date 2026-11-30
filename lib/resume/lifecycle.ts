@@ -52,16 +52,40 @@ export function updateDraftPresentationReferences(
       .map((reference) => reference.section),
   );
   const references = updated.careerLibraryReferences.map((reference) => {
+    const previousReference = previousReferences.get(reference.libraryItemId);
     if (
       (reference.section === "summary" || reference.section === "skills") &&
       sectionsWithNewReferences.has(reference.section)
     ) {
-      return reference;
+      if (!previousReference || !previousReference.resumeText.trim()) return reference;
+      const previousText = sectionText(previous, reference.section);
+      const updatedText = sectionText(updated, reference.section);
+      if (isAppendOnly(previousText, updatedText, reference.section)) return reference;
+      return { ...reference, provenanceStatus: "ambiguous" as const };
     }
     const resumeText = getPresentationText(previous, updated, reference);
-    return resumeText === reference.resumeText
-      ? reference
-      : { ...reference, resumeText, variantId: undefined };
+    const contentChanged =
+      sectionText(previous, reference.section) !==
+      sectionText(updated, reference.section);
+    if (resumeText !== reference.resumeText) {
+      return {
+        ...reference,
+        resumeText,
+        variantId: undefined,
+        provenanceStatus:
+          resumeText.trim() === reference.canonicalTextAtLink?.trim()
+            ? "exact" as const
+            : "ambiguous" as const,
+      };
+    }
+    if (
+      contentChanged &&
+      reference.resumeText.trim() &&
+      !containsReferenceText(updated, reference)
+    ) {
+      return { ...reference, provenanceStatus: "ambiguous" as const };
+    }
+    return reference;
   });
   return { ...updated, careerLibraryReferences: references };
 }
@@ -88,6 +112,7 @@ export function proposeCareerLibraryVariant(
     id,
     text: normalized,
     status: "proposed",
+    evidenceIds: [...(item.evidenceIds ?? [])],
     sourceDraftId,
     createdAt: now,
   };
@@ -136,6 +161,7 @@ export function createResumeSnapshot(
       libraryItemId: reference.libraryItemId,
       evidenceIds: [...(reference.evidenceIds ?? [])],
       ...(reference.variantId ? { variantId: reference.variantId } : {}),
+      provenanceStatus: reference.provenanceStatus ?? "ambiguous",
       canonicalRevisionId: sourceRevisionId,
       canonicalTextAtSubmission:
         currentRevisionId === sourceRevisionId
@@ -157,6 +183,55 @@ export function createResumeSnapshot(
       sources,
     }),
   );
+}
+
+function sectionText(
+  resume: ResumeContent,
+  section: ResumeLibraryReference["section"],
+): string {
+  switch (section) {
+    case "summary":
+      return resume.summary;
+    case "skills":
+      return resume.skills;
+    case "experience":
+      return JSON.stringify(resume.experience);
+    case "education":
+      return JSON.stringify(resume.education);
+    case "projects":
+      return JSON.stringify(resume.projects);
+    case "certifications":
+      return JSON.stringify(resume.certifications);
+  }
+}
+
+function isAppendOnly(
+  previous: string,
+  updated: string,
+  section: "summary" | "skills",
+): boolean {
+  const separator = section === "summary" ? /\n\s*\n/ : /[,\n]/;
+  const previousParts = previous.split(separator).map((part) => part.trim()).filter(Boolean);
+  const updatedParts = updated.split(separator).map((part) => part.trim()).filter(Boolean);
+  return previousParts.length <= updatedParts.length &&
+    previousParts.every((part, index) => part === updatedParts[index]);
+}
+
+function containsReferenceText(
+  resume: ResumeContent,
+  reference: ResumeLibraryReference,
+): boolean {
+  if (reference.section === "summary") {
+    return resume.summary
+      .split(/\n\s*\n/)
+      .some((part) => part.trim() === reference.resumeText.trim());
+  }
+  if (reference.section === "skills") {
+    return resume.skills
+      .split(/[,\n]/)
+      .some((part) => part.trim() === reference.resumeText.trim());
+  }
+  return true;
 }
 
 function getPresentationText(

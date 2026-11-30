@@ -1,4 +1,8 @@
-import type { CareerLibraryItem } from "@/lib/resume/model";
+import type {
+  CareerLibraryItem,
+  CareerLibraryStore,
+  EvidenceRecord,
+} from "@/lib/resume/model";
 
 export function mergeCareerLibraryItems(
   existing: CareerLibraryItem[],
@@ -24,6 +28,46 @@ export function mergeCareerLibraryItems(
   }
 
   return { items, added, skipped };
+}
+
+export function mergeCareerLibraryStore(
+  existing: CareerLibraryStore,
+  incoming: CareerLibraryStore,
+): {
+  store: CareerLibraryStore;
+  added: number;
+  updated: number;
+  skipped: number;
+  conflicts: number;
+  evidenceAdded: number;
+  evidenceConflicts: number;
+} {
+  const items = reconcileCareerLibraryItems(existing.items, incoming.items);
+  const evidenceById = new Map(existing.evidenceRecords.map((record) => [record.id, record]));
+  let evidenceAdded = 0;
+  let evidenceConflicts = 0;
+  for (const record of incoming.evidenceRecords) {
+    const current = evidenceById.get(record.id);
+    if (!current) {
+      evidenceById.set(record.id, record);
+      evidenceAdded += 1;
+    } else if (!sameEvidenceRecord(current, record)) {
+      evidenceConflicts += 1;
+    }
+  }
+  return {
+    store: {
+      version: 2,
+      items: items.items,
+      evidenceRecords: [...evidenceById.values()],
+    },
+    added: items.added,
+    updated: items.updated,
+    skipped: items.skipped,
+    conflicts: items.conflicts,
+    evidenceAdded,
+    evidenceConflicts,
+  };
 }
 
 export function reconcileCareerLibraryItems(
@@ -97,9 +141,15 @@ function sameCareerLibraryContent(
     JSON.stringify(left.tags) === JSON.stringify(right.tags) &&
     JSON.stringify(left.skills) === JSON.stringify(right.skills) &&
     JSON.stringify(left.metrics) === JSON.stringify(right.metrics) &&
+    JSON.stringify(left.evidenceIds ?? []) ===
+      JSON.stringify(right.evidenceIds ?? []) &&
     Boolean(left.restricted) === Boolean(right.restricted) &&
     JSON.stringify(left.variants ?? []) === JSON.stringify(right.variants ?? []) &&
     left.source === right.source &&
     left.verificationStatus === right.verificationStatus
   );
+}
+
+function sameEvidenceRecord(left: EvidenceRecord, right: EvidenceRecord): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
 }

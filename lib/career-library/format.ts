@@ -4,6 +4,8 @@ import type {
   CareerLibraryItemType,
   CareerLibraryVariant,
   CareerLibraryVerificationStatus,
+  CareerLibraryStore,
+  EvidenceRecord,
 } from "@/lib/resume/model";
 import { z } from "zod";
 
@@ -22,25 +24,54 @@ const VERIFICATION_STATUSES = new Set<CareerLibraryVerificationStatus>([
   "verified",
 ]);
 const MARKDOWN_DOCUMENT_SEPARATOR = "\n\n<!-- career-library-item -->\n\n";
+const EVIDENCE_RECORDS_MARKER = "<!-- resume-ratt-evidence-records:v1 -->";
+const evidenceRecordSchema = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string().min(1),
+  sourceType: z.enum([
+    "legacy-source",
+    "document",
+    "website",
+    "repository",
+    "user-attestation",
+    "other",
+  ]),
+  label: z.string().trim().min(1),
+  reference: z.string().optional(),
+  excerpt: z.string().optional(),
+  verificationStatus: z.enum([
+    "unverified",
+    "self-verified",
+    "verified",
+    "legacy-derived",
+  ]),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+  archivedAt: z.string().datetime().optional(),
+});
 const variantSchema = z.object({
   id: z.string().min(1),
   text: z.string().min(1),
   status: z.enum(["proposed", "approved", "rejected"]),
+  evidenceIds: z.array(z.string()).optional(),
   sourceDraftId: z.string().optional(),
   createdAt: z.string().datetime(),
 });
 
 export function serializeCareerLibraryJson(
-  items: CareerLibraryItem[],
+  value: CareerLibraryItem[] | CareerLibraryStore,
 ): string {
+  const isLegacyDocument = Array.isArray(value);
+  const items = isLegacyDocument ? value : value.items;
   const validatedItems = items.map((item, index) =>
     validateCareerLibraryItem(item, `items[${index}]`),
   );
   assertUniqueIds(validatedItems);
-  const document: CareerLibraryDocument = {
-    version: 1,
-    items: validatedItems,
-  };
+  const evidenceRecords = isLegacyDocument ? [] : validateEvidenceRecords(value.evidenceRecords);
+  assertEvidenceIdsUnique(evidenceRecords);
+  const document: CareerLibraryDocument | CareerLibraryStore = isLegacyDocument
+    ? { version: 1, items: validatedItems }
+    : { version: 2, items: validatedItems, evidenceRecords };
   return JSON.stringify(document, null, 2);
 }
 
@@ -67,11 +98,41 @@ export function parseCareerLibraryJson(input: string): CareerLibraryItem[] {
   return items;
 }
 
-export function serializeCareerLibraryMarkdown(
-  items: CareerLibraryItem[],
-): string {
+export function parseCareerLibraryJsonDocument(input: string): CareerLibraryStore {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input) as unknown;
+  } catch {
+    throw new Error("The career library file is not valid JSON.");
+  }
+  if (!isRecord(parsed)) {
+    throw new Error("The career library JSON must contain an object.");
+  }
+  if (parsed.version === 1) {
+    return { version: 2, items: parseCareerLibraryJson(input), evidenceRecords: [] };
+  }
+  if (parsed.version !== 2 || !Array.isArray(parsed.items) || !Array.isArray(parsed.evidenceRecords)) {
+    throw new Error("The career library JSON must have version 1 or 2 and valid record arrays.");
+  }
+  const items = parsed.items.map((item, index) =>
+    validateCareerLibraryItem(item, `items[${index}]`),
+  );
+  const evidenceRecords = validateEvidenceRecords(parsed.evidenceRecords);
   assertUniqueIds(items);
-  return items
+  assertEvidenceIdsUnique(evidenceRecords);
+  return { version: 2, items, evidenceRecords };
+}
+
+export function serializeCareerLibraryMarkdown(
+  value: CareerLibraryItem[] | CareerLibraryStore,
+): string {
+  const items = Array.isArray(value) ? value : value.items;
+  const evidenceRecords = Array.isArray(value)
+    ? []
+    : validateEvidenceRecords(value.evidenceRecords);
+  assertUniqueIds(items);
+  assertEvidenceIdsUnique(evidenceRecords);
+  const markdown = items
     .map((item) => {
       validateCareerLibraryItem(item, "career library item");
       const frontMatter = [
@@ -83,6 +144,9 @@ export function serializeCareerLibraryMarkdown(
         `tags: ${yamlArray(item.tags)}`,
         `skills: ${yamlArray(item.skills)}`,
         `metrics: ${yamlArray(item.metrics)}`,
+        ...(item.evidenceIds
+          ? [`evidenceIds: ${yamlArray(item.evidenceIds)}`]
+          : []),
         ...(item.restricted ? ["restricted: true"] : []),
         ...(item.source === undefined
           ? []
@@ -98,14 +162,17 @@ export function serializeCareerLibraryMarkdown(
       return `---\n${frontMatter}\n---\n\n${item.canonicalText.trim()}`;
     })
     .join(MARKDOWN_DOCUMENT_SEPARATOR);
+  if (evidenceRecords.length === 0) return markdown;
+  return `${markdown}\n\n${EVIDENCE_RECORDS_MARKER}\n\`\`\`json\n${JSON.stringify(evidenceRecords, null, 2)}\n\`\`\``;
 }
 
 export function parseCareerLibraryMarkdown(
   input: string,
 ): CareerLibraryItem[] {
-  if (!input.trim()) return [];
+  const markdown = input.split(EVIDENCE_RECORDS_MARKER, 1)[0] ?? "";
+  if (!markdown.trim()) return [];
 
-  const documents = input
+  const documents = markdown
     .split(MARKDOWN_DOCUMENT_SEPARATOR)
     .map((document) => document.trim())
     .filter(Boolean);
@@ -114,6 +181,30 @@ export function parseCareerLibraryMarkdown(
   );
   assertUniqueIds(items);
   return items;
+}
+
+export function parseCareerLibraryMarkdownDocument(input: string): CareerLibraryStore {
+  const markerIndex = input.indexOf(EVIDENCE_RECORDS_MARKER);
+  const items = parseCareerLibraryMarkdown(
+    markerIndex < 0 ? input : input.slice(0, markerIndex),
+  );
+  let evidenceRecords: EvidenceRecord[] = [];
+  if (markerIndex >= 0) {
+    const block = input.slice(markerIndex + EVIDENCE_RECORDS_MARKER.length).trim();
+    const match = /^```json\s*\r?\n([\s\S]*?)\r?\n```$/.exec(block);
+    if (!match) {
+      throw new Error("Career Library Markdown has an invalid Evidence Records block.");
+    }
+    let value: unknown;
+    try {
+      value = JSON.parse(match[1]!) as unknown;
+    } catch {
+      throw new Error("Career Library Markdown Evidence Records are not valid JSON.");
+    }
+    evidenceRecords = validateEvidenceRecords(value);
+  }
+  assertEvidenceIdsUnique(evidenceRecords);
+  return { version: 2, items, evidenceRecords };
 }
 
 function parseMarkdownItem(document: string, index: number): CareerLibraryItem {
@@ -297,6 +388,9 @@ function validateCareerLibraryItem(
     }
     item.variants = parsedVariants.data as CareerLibraryVariant[];
   }
+  if (value.evidenceIds !== undefined) {
+    item.evidenceIds = stringArray(value.evidenceIds, `${label}.evidenceIds`);
+  }
   if (value.source !== undefined && value.source !== "") {
     item.source = requiredString(value.source, `${label}.source`);
   }
@@ -304,6 +398,26 @@ function validateCareerLibraryItem(
     throw new Error(`${label}.canonicalText cannot be empty.`);
   }
   return item;
+}
+
+function validateEvidenceRecords(value: unknown): EvidenceRecord[] {
+  const parsed = z.array(evidenceRecordSchema).safeParse(value);
+  if (!parsed.success) {
+    throw new Error(
+      `Evidence Records are invalid: ${parsed.error.issues[0]?.message ?? "invalid data"}.`,
+    );
+  }
+  return parsed.data;
+}
+
+function assertEvidenceIdsUnique(records: EvidenceRecord[]): void {
+  const ids = new Set<string>();
+  for (const record of records) {
+    if (ids.has(record.id)) {
+      throw new Error(`Duplicate Evidence Record ID: ${record.id}`);
+    }
+    ids.add(record.id);
+  }
 }
 
 function requiredString(value: unknown, label: string): string {
