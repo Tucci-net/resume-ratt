@@ -6,6 +6,8 @@ import type {
   EvidenceRecord,
 } from "@/lib/resume/model";
 
+export const CAREER_LIBRARY_STORAGE_KEY = "resume-ratt:career-library";
+
 export type ParsedCareerLibraryStore = {
   store: CareerLibraryStore;
   migrated: boolean;

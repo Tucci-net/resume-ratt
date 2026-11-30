@@ -1,12 +1,17 @@
 import {
+  CAREER_LIBRARY_STORAGE_KEY,
+  findUnresolvedReferences,
   parseCareerLibraryStore,
   serializeCareerLibraryStore,
 } from "./career-library/persistence";
 import {
+  createInitialResumeDraftStore,
   parseResumeDraftStore,
+  RESUME_DRAFT_STORAGE_KEY,
   serializeResumeDraftStore,
 } from "./resume/persistence";
-import type { CareerLibraryStore } from "./resume/model";
+import { z } from "zod";
+import type { CareerLibraryStore, ResumeSnapshot } from "./resume/model";
 import type { ResumeDraftStore } from "./resume/persistence";
 
 export const LOCAL_WORKSPACE_BACKUP_FORMAT = "resume-ratt-local-workspace";
@@ -27,6 +32,50 @@ const EXCLUDED_DATA = [
   "uploaded-font-files",
   "credentials",
 ] as const;
+
+const definedValueSchema = z.unknown().refine((value) => value !== undefined);
+const backupEnvelopeSchema = z.object({
+  format: z.literal(LOCAL_WORKSPACE_BACKUP_FORMAT),
+  version: z.literal(LOCAL_WORKSPACE_BACKUP_VERSION),
+  exportedAt: z.string().datetime(),
+  warnings: z.array(z.string()),
+  scope: z.object({
+    includes: z.array(z.string()),
+    excludes: z.array(z.string()),
+  }).strict(),
+  data: z.object({
+    careerLibrary: definedValueSchema,
+    resumeDrafts: definedValueSchema,
+  }).strict(),
+}).strict();
+
+export type ParsedLocalWorkspaceBackup = {
+  exportedAt: string;
+  warnings: string[];
+  careerLibrary: CareerLibraryStore;
+  resumeDrafts: ResumeDraftStore;
+};
+
+export type LocalWorkspaceRestoreBaseline = {
+  careerLibraryRaw: string | null;
+  resumeDraftsRaw: string | null;
+};
+
+export type LocalWorkspaceRestorePlan = {
+  careerLibrary: CareerLibraryStore;
+  resumeDrafts: ResumeDraftStore;
+  baseline: LocalWorkspaceRestoreBaseline;
+  counts: {
+    itemsAdded: number;
+    evidenceAdded: number;
+    artifactsAdded: number;
+    draftsAdded: number;
+    snapshotsAdded: number;
+    conflicts: number;
+  };
+  conflicts: string[];
+  warnings: string[];
+};
 
 export function serializeLocalWorkspaceBackup(
   careerLibrary: CareerLibraryStore,
@@ -61,4 +110,321 @@ export function serializeLocalWorkspaceBackup(
     null,
     2,
   );
+}
+
+export function parseLocalWorkspaceBackup(
+  input: string,
+): ParsedLocalWorkspaceBackup {
+  let value: unknown;
+  try {
+    value = JSON.parse(input) as unknown;
+  } catch {
+    throw new Error("The workspace backup is not valid JSON.");
+  }
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("version" in value) ||
+    value.version !== LOCAL_WORKSPACE_BACKUP_VERSION
+  ) {
+    const version =
+      typeof value === "object" && value !== null && "version" in value
+        ? String(value.version)
+        : "unknown";
+    throw new Error(`The workspace backup uses unsupported version "${version}".`);
+  }
+  const parsedEnvelope = backupEnvelopeSchema.safeParse(value);
+  if (!parsedEnvelope.success) {
+    throw new Error(
+      `The workspace backup is malformed: ${parsedEnvelope.error.issues[0]?.message ?? "invalid archive"}.`,
+    );
+  }
+  if (
+    JSON.stringify(parsedEnvelope.data.scope.includes) !==
+      JSON.stringify(INCLUDED_DATA) ||
+    JSON.stringify(parsedEnvelope.data.scope.excludes) !==
+      JSON.stringify(EXCLUDED_DATA)
+  ) {
+    throw new Error("The workspace backup declares an unsupported data scope.");
+  }
+
+  const careerLibrary = parseCareerLibraryStore(
+    JSON.stringify(parsedEnvelope.data.data.careerLibrary),
+  );
+  const resumeDrafts = parseResumeDraftStore(
+    JSON.stringify(parsedEnvelope.data.data.resumeDrafts),
+  );
+  return {
+    exportedAt: parsedEnvelope.data.exportedAt,
+    warnings: [
+      ...new Set([
+        ...parsedEnvelope.data.warnings,
+        ...careerLibrary.warnings,
+        ...resumeDrafts.warnings,
+      ]),
+    ],
+    careerLibrary: careerLibrary.store,
+    resumeDrafts: resumeDrafts.store,
+  };
+}
+
+export function readLocalWorkspaceForRestore(
+  storage: Pick<Storage, "getItem">,
+): {
+  baseline: LocalWorkspaceRestoreBaseline;
+  careerLibrary: CareerLibraryStore;
+  resumeDrafts: ResumeDraftStore;
+} {
+  const careerLibraryRaw = storage.getItem(CAREER_LIBRARY_STORAGE_KEY);
+  const resumeDraftsRaw = storage.getItem(RESUME_DRAFT_STORAGE_KEY);
+  return {
+    baseline: { careerLibraryRaw, resumeDraftsRaw },
+    careerLibrary:
+      careerLibraryRaw === null
+        ? { version: 3, items: [], evidenceRecords: [], artifactReferences: [] }
+        : parseCareerLibraryStore(careerLibraryRaw).store,
+    resumeDrafts:
+      resumeDraftsRaw === null
+        ? createInitialResumeDraftStore()
+        : parseResumeDraftStore(resumeDraftsRaw).store,
+  };
+}
+
+export function createLocalWorkspaceRestorePlan(
+  currentCareerLibrary: CareerLibraryStore,
+  currentResumeDrafts: ResumeDraftStore,
+  imported: ParsedLocalWorkspaceBackup,
+  baseline: LocalWorkspaceRestoreBaseline,
+): LocalWorkspaceRestorePlan {
+  const items = mergeById(
+    currentCareerLibrary.items,
+    imported.careerLibrary.items,
+    "Career Library item",
+  );
+  const evidenceRecords = mergeById(
+    currentCareerLibrary.evidenceRecords,
+    imported.careerLibrary.evidenceRecords,
+    "Evidence Record",
+  );
+  const artifactReferences = mergeById(
+    currentCareerLibrary.artifactReferences,
+    imported.careerLibrary.artifactReferences,
+    "Artifact Reference",
+  );
+  const replacesUntouchedStarter = isUntouchedStarterDraftStore(
+    currentResumeDrafts,
+    baseline.resumeDraftsRaw,
+  ) && imported.resumeDrafts.drafts.some(
+    (draft) => draft.id === currentResumeDrafts.activeDraftId,
+  );
+  const drafts = mergeById(
+    replacesUntouchedStarter ? [] : currentResumeDrafts.drafts,
+    imported.resumeDrafts.drafts,
+    "Working Draft",
+  );
+  const snapshots = mergeById(
+    [...currentResumeDrafts.snapshots],
+    [...imported.resumeDrafts.snapshots],
+    "Submitted Snapshot",
+  );
+  const careerLibrary: CareerLibraryStore = {
+    version: 3,
+    items: items.values,
+    evidenceRecords: evidenceRecords.values,
+    artifactReferences: artifactReferences.values,
+  };
+  const resumeDrafts: ResumeDraftStore = {
+    version: 4,
+    activeDraftId: replacesUntouchedStarter
+      ? imported.resumeDrafts.activeDraftId
+      : currentResumeDrafts.activeDraftId,
+    drafts: drafts.values,
+    snapshots: snapshots.values,
+  };
+  const warnings = [
+    ...imported.warnings,
+    ...findUnresolvedReferences(
+      careerLibrary.items,
+      careerLibrary.evidenceRecords,
+      careerLibrary.artifactReferences,
+    ),
+    ...findUnresolvedSnapshotReferences(
+      resumeDrafts.snapshots,
+      resumeDrafts.drafts,
+      careerLibrary,
+    ),
+  ];
+
+  return {
+    careerLibrary,
+    resumeDrafts,
+    baseline,
+    counts: {
+      itemsAdded: items.added,
+      evidenceAdded: evidenceRecords.added,
+      artifactsAdded: artifactReferences.added,
+      draftsAdded: drafts.added,
+      snapshotsAdded: snapshots.added,
+      conflicts: [
+        ...items.conflicts,
+        ...evidenceRecords.conflicts,
+        ...artifactReferences.conflicts,
+        ...drafts.conflicts,
+        ...snapshots.conflicts,
+      ].length,
+    },
+    conflicts: [
+      ...items.conflicts,
+      ...evidenceRecords.conflicts,
+      ...artifactReferences.conflicts,
+      ...drafts.conflicts,
+      ...snapshots.conflicts,
+    ],
+    warnings: [...new Set(warnings)],
+  };
+}
+
+export function applyLocalWorkspaceRestore(
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+  plan: LocalWorkspaceRestorePlan,
+): void {
+  const currentCareerLibraryRaw = storage.getItem(CAREER_LIBRARY_STORAGE_KEY);
+  const currentResumeDraftsRaw = storage.getItem(RESUME_DRAFT_STORAGE_KEY);
+  if (
+    currentCareerLibraryRaw !== plan.baseline.careerLibraryRaw ||
+    currentResumeDraftsRaw !== plan.baseline.resumeDraftsRaw
+  ) {
+    throw new Error(
+      "Saved workspace data changed after the restore preview. Reopen the preview before applying.",
+    );
+  }
+
+  const nextCareerLibraryRaw = serializeCareerLibraryStore(plan.careerLibrary);
+  const nextResumeDraftsRaw = serializeResumeDraftStore(plan.resumeDrafts);
+  const previous = new Map<string, string | null>([
+    [CAREER_LIBRARY_STORAGE_KEY, currentCareerLibraryRaw],
+    [RESUME_DRAFT_STORAGE_KEY, currentResumeDraftsRaw],
+  ]);
+  const written: string[] = [];
+
+  try {
+    written.push(CAREER_LIBRARY_STORAGE_KEY);
+    storage.setItem(CAREER_LIBRARY_STORAGE_KEY, nextCareerLibraryRaw);
+    written.push(RESUME_DRAFT_STORAGE_KEY);
+    storage.setItem(RESUME_DRAFT_STORAGE_KEY, nextResumeDraftsRaw);
+  } catch (error) {
+    const rollbackErrors: string[] = [];
+    for (const key of written.reverse()) {
+      try {
+        const oldValue = previous.get(key);
+        if (oldValue === null) storage.removeItem(key);
+        else if (oldValue !== undefined) storage.setItem(key, oldValue);
+      } catch {
+        rollbackErrors.push(key);
+      }
+    }
+    const cause = error instanceof Error ? error.message : "unknown storage error";
+    if (rollbackErrors.length > 0) {
+      throw new Error(
+        `Workspace restore failed (${cause}) and rollback could not restore: ${rollbackErrors.join(", ")}.`,
+      );
+    }
+    throw new Error(
+      `Workspace restore failed (${cause}); saved data was restored where writes had completed.`,
+    );
+  }
+}
+
+function isUntouchedStarterDraftStore(
+  store: ResumeDraftStore,
+  raw: string | null,
+): boolean {
+  const initial = createInitialResumeDraftStore();
+  return (
+    (raw === null || raw === serializeResumeDraftStore(initial)) &&
+    store.activeDraftId === initial.activeDraftId &&
+    store.drafts.length === 1 &&
+    store.snapshots.length === 0 &&
+    JSON.stringify(store.drafts[0]) === JSON.stringify(initial.drafts[0])
+  );
+}
+
+function mergeById<T extends { id: string }>(
+  current: T[],
+  incoming: T[],
+  recordType: string,
+): { values: T[]; added: number; conflicts: string[] } {
+  const values = [...current];
+  const currentById = new Map(current.map((record) => [record.id, record]));
+  let added = 0;
+  const conflicts: string[] = [];
+  for (const record of incoming) {
+    const existing = currentById.get(record.id);
+    if (!existing) {
+      currentById.set(record.id, record);
+      values.push(record);
+      added += 1;
+    } else if (JSON.stringify(existing) !== JSON.stringify(record)) {
+      conflicts.push(
+        `${recordType} "${record.id}" already exists; the current record was kept.`,
+      );
+    }
+  }
+  return { values, added, conflicts };
+}
+
+function findUnresolvedSnapshotReferences(
+  snapshots: ReadonlyArray<ResumeSnapshot>,
+  drafts: ResumeDraftStore["drafts"],
+  careerLibrary: CareerLibraryStore,
+): string[] {
+  const draftIds = new Set(drafts.map((draft) => draft.id));
+  const itemIds = new Set(careerLibrary.items.map((item) => item.id));
+  const evidenceIds = new Set(
+    careerLibrary.evidenceRecords.map((record) => record.id),
+  );
+  const artifactIds = new Set(
+    careerLibrary.artifactReferences.map((artifact) => artifact.id),
+  );
+  const variantIds = new Set(
+    careerLibrary.items.flatMap((item) =>
+      (item.variants ?? []).map((variant) => variant.id),
+    ),
+  );
+  const warnings: string[] = [];
+
+  for (const snapshot of snapshots) {
+    if (!draftIds.has(snapshot.draftId)) {
+      warnings.push(
+        `Submitted Snapshot "${snapshot.id}" references missing Working Draft "${snapshot.draftId}".`,
+      );
+    }
+    for (const source of snapshot.sources) {
+      if (!itemIds.has(source.libraryItemId)) {
+        warnings.push(
+          `Submitted Snapshot "${snapshot.id}" references missing Career Library item "${source.libraryItemId}".`,
+        );
+      }
+      for (const id of source.evidenceIds) {
+        if (!evidenceIds.has(id)) {
+          warnings.push(
+            `Submitted Snapshot "${snapshot.id}" references missing Evidence Record "${id}".`,
+          );
+        }
+      }
+      for (const id of source.artifactIds ?? []) {
+        if (!artifactIds.has(id)) {
+          warnings.push(
+            `Submitted Snapshot "${snapshot.id}" references missing Artifact Reference "${id}".`,
+          );
+        }
+      }
+      if (source.variantId && !variantIds.has(source.variantId)) {
+        warnings.push(
+          `Submitted Snapshot "${snapshot.id}" references missing wording variant "${source.variantId}".`,
+        );
+      }
+    }
+  }
+  return warnings;
 }

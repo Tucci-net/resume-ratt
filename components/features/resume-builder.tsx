@@ -55,7 +55,14 @@ import {
   serializeResumeMarkdown,
   serializeResumePlainText,
 } from "@/lib/resume/export";
-import { serializeLocalWorkspaceBackup } from "@/lib/workspace-backup";
+import {
+  applyLocalWorkspaceRestore,
+  createLocalWorkspaceRestorePlan,
+  parseLocalWorkspaceBackup,
+  readLocalWorkspaceForRestore,
+  serializeLocalWorkspaceBackup,
+} from "@/lib/workspace-backup";
+import type { LocalWorkspaceRestorePlan } from "@/lib/workspace-backup";
 
 type UploadedFont = ResumeFontOption & {
   fontFace: FontFace;
@@ -97,6 +104,9 @@ export function ResumeBuilder() {
   const [fontError, setFontError] = useState("");
   const [isUploadingFont, setIsUploadingFont] = useState(false);
   const [backupError, setBackupError] = useState("");
+  const [restoreError, setRestoreError] = useState("");
+  const [restorePlan, setRestorePlan] =
+    useState<LocalWorkspaceRestorePlan | null>(null);
   const [targetApplicationId, setTargetApplicationId] = useState("");
   const [snapshotError, setSnapshotError] = useState("");
   const [exportError, setExportError] = useState("");
@@ -313,6 +323,55 @@ export function ResumeBuilder() {
           ? error.message
           : "The local workspace backup could not be created.",
       );
+    }
+  }
+
+  async function previewLocalWorkspaceRestore(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    setRestorePlan(null);
+    if (!file) return;
+
+    try {
+      if (recoveryRequired || careerLibrary.recoveryRequired) {
+        throw new Error(
+          "Restore is unavailable while current saved data needs recovery. Existing browser data was preserved.",
+        );
+      }
+      const imported = parseLocalWorkspaceBackup(await file.text());
+      const current = readLocalWorkspaceForRestore(window.localStorage);
+      setRestorePlan(
+        createLocalWorkspaceRestorePlan(
+          current.careerLibrary,
+          current.resumeDrafts,
+          imported,
+          current.baseline,
+        ),
+      );
+      setRestoreError("");
+    } catch (error) {
+      setRestoreError(
+        error instanceof Error
+          ? error.message
+          : "The workspace backup could not be validated.",
+      );
+    }
+  }
+
+  function applyWorkspaceRestore() {
+    if (!restorePlan) return;
+    try {
+      applyLocalWorkspaceRestore(window.localStorage, restorePlan);
+      window.location.reload();
+    } catch (error) {
+      setRestoreError(
+        error instanceof Error
+          ? error.message
+          : "The workspace backup could not be restored.",
+      );
+      setRestorePlan(null);
     }
   }
 
@@ -627,7 +686,8 @@ export function ResumeBuilder() {
             Export Career Library data, Working Drafts, and Submitted Snapshots
             as a versioned JSON archive. It excludes Career Profile, Search
             Preferences, Job Discovery data, credentials, and uploaded font
-            files. Restore is not available yet.
+            files. Import validates and previews a merge-only restore; existing
+            IDs are preserved when records conflict.
           </p>
           <button
             type="button"
@@ -638,10 +698,91 @@ export function ResumeBuilder() {
             <Download className="h-4 w-4" />
             Export Local Workspace Backup
           </button>
+          <label className="ml-2 inline-flex cursor-pointer items-center gap-2 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700">
+            <Upload className="h-4 w-4" />
+            Import Local Workspace Backup
+            <input
+              type="file"
+              accept=".json,application/json"
+              aria-label="Local workspace backup file"
+              onChange={(event) => void previewLocalWorkspaceRestore(event)}
+              disabled={
+                !isLoaded ||
+                !careerLibrary.isLoaded ||
+                recoveryRequired ||
+                careerLibrary.recoveryRequired
+              }
+              className="sr-only"
+            />
+          </label>
           {backupError && (
             <p role="alert" className="mt-2 text-sm text-red-600">
               {backupError}
             </p>
+          )}
+          {restoreError && (
+            <p role="alert" className="mt-2 text-sm text-red-600">
+              {restoreError}
+            </p>
+          )}
+          {restorePlan && (
+            <section
+              aria-label="Restore Preview"
+              className="mt-4 rounded-md border border-blue-300 bg-blue-50/50 p-4 text-sm dark:border-blue-900 dark:bg-blue-950/20"
+            >
+              <h3 className="font-medium">Restore Preview</h3>
+              <p className="mt-1 text-neutral-600 dark:text-neutral-300">
+                This adds missing IDs only. Existing records and snapshots are
+                kept when IDs conflict.
+              </p>
+              <ul className="mt-3 list-disc space-y-1 pl-5">
+                <li>{restorePlan.counts.itemsAdded} Career Library items</li>
+                <li>{restorePlan.counts.evidenceAdded} Evidence Records</li>
+                <li>{restorePlan.counts.artifactsAdded} Artifact References</li>
+                <li>{restorePlan.counts.draftsAdded} Working Drafts</li>
+                <li>{restorePlan.counts.snapshotsAdded} Submitted Snapshots</li>
+                <li>{restorePlan.counts.conflicts} existing ID conflicts kept</li>
+              </ul>
+              {restorePlan.conflicts.length > 0 && (
+                <ul
+                  aria-label="Restore ID conflicts"
+                  className="mt-2 list-disc space-y-1 pl-5 text-amber-800 dark:text-amber-200"
+                >
+                  {restorePlan.conflicts.map((conflict) => (
+                    <li key={conflict}>{conflict}</li>
+                  ))}
+                </ul>
+              )}
+              {restorePlan.warnings.length > 0 && (
+                <div className="mt-3" role="status">
+                  <p className="font-medium">
+                    {restorePlan.warnings.length} relationship or portability
+                    warning{restorePlan.warnings.length === 1 ? "" : "s"}:
+                  </p>
+                  <ul className="mt-1 list-disc space-y-1 pl-5">
+                    {restorePlan.warnings.map((warning, index) => (
+                      <li key={`${index}-${warning}`}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={applyWorkspaceRestore}
+                  className="rounded-md bg-blue-700 px-3 py-2 font-medium text-white hover:bg-blue-800"
+                >
+                  Apply merge-only restore
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRestorePlan(null)}
+                  className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700"
+                >
+                  Cancel restore
+                </button>
+              </div>
+            </section>
           )}
         </section>
         {exportError && (

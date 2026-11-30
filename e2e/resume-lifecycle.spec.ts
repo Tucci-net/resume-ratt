@@ -944,6 +944,7 @@ test("exports a read-only local workspace backup with career data and snapshots"
 }) => {
   const library = await openCareerLibrary(page);
   await addLibraryItem(library, "experience", "Synthetic backup claim");
+  await page.getByLabel("Full name").fill("Morgan Lee");
   await page
     .getByLabel("Target job or application ID")
     .fill("backup-test-application");
@@ -971,6 +972,7 @@ test("exports a read-only local workspace backup with career data and snapshots"
     "Synthetic backup claim",
   );
   expect(backup.data.resumeDrafts.snapshots).toHaveLength(1);
+  expect(backup.data.resumeDrafts.drafts[0].resume.name).toBe("Morgan Lee");
   expect(backup.data.resumeDrafts.snapshots[0].targetApplicationId).toBe(
     "backup-test-application",
   );
@@ -980,6 +982,59 @@ test("exports a read-only local workspace backup with career data and snapshots"
       drafts: localStorage.getItem("resume-ratt:drafts"),
     })),
   ).toEqual(before);
+
+  const backupPath = (await download.path())!;
+  await page.evaluate(() => {
+    localStorage.removeItem("resume-ratt:career-library");
+    localStorage.removeItem("resume-ratt:drafts");
+  });
+  await page.reload();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  const backupInput = page.getByLabel("Local workspace backup file");
+  await expect(backupInput).toBeEnabled();
+  await page.waitForFunction(() =>
+    Boolean(
+      localStorage.getItem("resume-ratt:career-library") &&
+        localStorage.getItem("resume-ratt:drafts"),
+    ),
+  );
+  const cleanBrowserState = await page.evaluate(() => ({
+    careerLibrary: localStorage.getItem("resume-ratt:career-library"),
+    drafts: localStorage.getItem("resume-ratt:drafts"),
+  }));
+  await backupInput.setInputFiles(backupPath);
+  const preview = page.getByRole("region", { name: "Restore Preview" });
+  await expect(preview).toContainText("1 Career Library items");
+  await expect(preview).toContainText("1 Submitted Snapshots");
+  await preview.getByRole("button", { name: "Cancel restore" }).click();
+  await expect(preview).not.toBeVisible();
+  expect(
+    await page.evaluate(() => ({
+      careerLibrary: localStorage.getItem("resume-ratt:career-library"),
+      drafts: localStorage.getItem("resume-ratt:drafts"),
+    })),
+  ).toEqual(cleanBrowserState);
+
+  await backupInput.setInputFiles(backupPath);
+  const confirmedPreview = page.getByRole("region", { name: "Restore Preview" });
+  await expect(confirmedPreview).toBeVisible();
+  await confirmedPreview
+    .getByRole("button", { name: "Apply merge-only restore" })
+    .click();
+  await expect(page.getByText("Saved in this browser")).toBeVisible();
+  await page.waitForFunction(() => {
+    const rawLibrary = localStorage.getItem("resume-ratt:career-library");
+    const rawDrafts = localStorage.getItem("resume-ratt:drafts");
+    return (
+      Boolean(rawLibrary) &&
+      JSON.parse(rawLibrary!).items[0]?.canonicalText ===
+        "Synthetic backup claim" &&
+      Boolean(rawDrafts) &&
+      JSON.parse(rawDrafts!).drafts[0]?.resume.name === "Morgan Lee" &&
+      JSON.parse(rawDrafts!).snapshots[0]?.targetApplicationId ===
+        "backup-test-application"
+    );
+  });
 });
 
 async function openCareerLibrary(

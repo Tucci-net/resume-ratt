@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  CAREER_LIBRARY_STORAGE_KEY,
   parseCareerLibraryStore,
   serializeCareerLibraryStore,
 } from "@/lib/career-library/persistence";
@@ -11,7 +12,7 @@ import type {
   EvidenceRecord,
 } from "@/lib/resume/model";
 
-export const CAREER_LIBRARY_STORAGE_KEY = "resume-ratt:career-library";
+export { CAREER_LIBRARY_STORAGE_KEY } from "@/lib/career-library/persistence";
 
 export function useCareerLibrary() {
   const [items, setItems] = useState<CareerLibraryItem[]>([]);

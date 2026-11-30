@@ -2,10 +2,19 @@ import { describe, expect, it } from "vitest";
 import { createResumeSnapshot } from "../lib/resume/lifecycle";
 import {
   createInitialResumeDraftStore,
+  createResumeDraft,
+  RESUME_DRAFT_STORAGE_KEY,
   serializeResumeDraftStore,
 } from "../lib/resume/persistence";
-import { serializeLocalWorkspaceBackup } from "../lib/workspace-backup";
-import type { CareerLibraryStore } from "../lib/resume/model";
+import {
+  applyLocalWorkspaceRestore,
+  createLocalWorkspaceRestorePlan,
+  parseLocalWorkspaceBackup,
+  readLocalWorkspaceForRestore,
+  serializeLocalWorkspaceBackup,
+} from "../lib/workspace-backup";
+import type { CareerLibraryItem, CareerLibraryStore } from "../lib/resume/model";
+import { CAREER_LIBRARY_STORAGE_KEY } from "../lib/career-library/persistence";
 
 const createdAt = "2026-01-02T03:04:05.000Z";
 
@@ -128,6 +137,8 @@ describe("local workspace backup", () => {
   });
 
   it("preserves unresolved relationship warnings in the archive manifest", () => {
+    const drafts = createInitialResumeDraftStore();
+    drafts.drafts[0]!.design.fontFamily = "uploaded-font-from-another-session";
     const backup = JSON.parse(
       serializeLocalWorkspaceBackup(
         {
@@ -147,7 +158,7 @@ describe("local workspace backup", () => {
             },
           ],
         },
-        createInitialResumeDraftStore(),
+        drafts,
         createdAt,
       ),
     ) as { warnings: string[] };
@@ -155,6 +166,7 @@ describe("local workspace backup", () => {
     expect(backup.warnings).toContain(
       'Artifact "artifact-unresolved" references missing Career Library item "missing-claim".',
     );
+    expect(backup.warnings.join("\n")).toContain("uploaded or unavailable font");
   });
 
   it("surfaces invalid draft data instead of creating an incomplete backup", () => {
@@ -169,4 +181,334 @@ describe("local workspace backup", () => {
       ),
     ).toThrow("Drafts could not be saved");
   });
+
+  it("rejects malformed, future-version, and unsupported-scope archives", () => {
+    expect(() => parseLocalWorkspaceBackup("{")).toThrow("not valid JSON");
+    expect(() =>
+      parseLocalWorkspaceBackup(
+        JSON.stringify({ format: "resume-ratt-local-workspace", version: 2 }),
+      ),
+    ).toThrow("unsupported version");
+
+    const backup = JSON.parse(
+      serializeLocalWorkspaceBackup(
+        { version: 3, items: [], evidenceRecords: [], artifactReferences: [] },
+        createInitialResumeDraftStore(),
+        createdAt,
+      ),
+    );
+    backup.scope.includes = ["career-library"];
+    expect(() => parseLocalWorkspaceBackup(JSON.stringify(backup))).toThrow(
+      "unsupported data scope",
+    );
+
+    const malformed = JSON.parse(
+      serializeLocalWorkspaceBackup(
+        { version: 3, items: [], evidenceRecords: [], artifactReferences: [] },
+        createInitialResumeDraftStore(),
+        createdAt,
+      ),
+    );
+    malformed.data.resumeDrafts.drafts[0].name = "";
+    expect(() => parseLocalWorkspaceBackup(JSON.stringify(malformed))).toThrow(
+      "Saved drafts are malformed",
+    );
+  });
+
+  it("restores only missing IDs and preserves conflicting records and snapshots", () => {
+    const currentItem = makeItem("claim-1", "Current wording");
+    const importedItem = makeItem("claim-1", "Imported wording");
+    const addedItem = makeItem("claim-2", "New evidence");
+    const currentLibrary: CareerLibraryStore = {
+      version: 3,
+      items: [currentItem],
+      evidenceRecords: [],
+      artifactReferences: [],
+    };
+    const importedLibrary: CareerLibraryStore = {
+      version: 3,
+      items: [importedItem, addedItem],
+      evidenceRecords: [
+        {
+          schemaVersion: 1,
+          id: "evidence-1",
+          sourceType: "document",
+          label: "Imported evidence conflict",
+          verificationStatus: "verified",
+          createdAt,
+          updatedAt: createdAt,
+        },
+        {
+          schemaVersion: 1,
+          id: "evidence-2",
+          sourceType: "document",
+          label: "New evidence",
+          verificationStatus: "verified",
+          createdAt,
+          updatedAt: createdAt,
+        },
+      ],
+      artifactReferences: [
+        {
+          schemaVersion: 1,
+          id: "artifact-1",
+          kind: "document",
+          label: "Imported artifact conflict",
+          careerLibraryItemIds: ["claim-1"],
+          evidenceIds: ["evidence-1"],
+          createdAt,
+          updatedAt: createdAt,
+        },
+        {
+          schemaVersion: 1,
+          id: "artifact-2",
+          kind: "document",
+          label: "New artifact",
+          careerLibraryItemIds: ["claim-2"],
+          evidenceIds: ["evidence-2"],
+          createdAt,
+          updatedAt: createdAt,
+        },
+      ],
+    };
+    const currentLibraryWithRelations: CareerLibraryStore = {
+      ...currentLibrary,
+      evidenceRecords: [
+        {
+          schemaVersion: 1,
+          id: "evidence-1",
+          sourceType: "document",
+          label: "Current evidence",
+          verificationStatus: "verified",
+          createdAt,
+          updatedAt: createdAt,
+        },
+      ],
+      artifactReferences: [
+        {
+          schemaVersion: 1,
+          id: "artifact-1",
+          kind: "document",
+          label: "Current artifact",
+          careerLibraryItemIds: ["claim-1"],
+          evidenceIds: ["evidence-1"],
+          createdAt,
+          updatedAt: createdAt,
+        },
+      ],
+    };
+    const currentDrafts = createInitialResumeDraftStore();
+    currentDrafts.drafts[0]!.resume.name = "Current draft";
+    currentDrafts.snapshots = [
+      createResumeSnapshot(
+        currentDrafts.drafts[0]!,
+        [currentItem],
+        "current-application",
+        createdAt,
+        "snapshot-conflict",
+      ),
+    ];
+    const importedDrafts = createInitialResumeDraftStore();
+    importedDrafts.drafts[0]!.resume.name = "Imported draft";
+    const extraDraft = createResumeDraft("Imported second draft", "draft-2", createdAt);
+    importedDrafts.drafts.push(extraDraft);
+    importedDrafts.activeDraftId = extraDraft.id;
+    importedDrafts.snapshots = [
+      createResumeSnapshot(
+        importedDrafts.drafts[0]!,
+        [importedItem],
+        "imported-application",
+        createdAt,
+        "snapshot-conflict",
+      ),
+      createResumeSnapshot(
+        extraDraft,
+        [addedItem],
+        "new-application",
+        createdAt,
+        "snapshot-2",
+      ),
+    ];
+    const imported = parseLocalWorkspaceBackup(
+      serializeLocalWorkspaceBackup(importedLibrary, importedDrafts, createdAt),
+    );
+
+    const plan = createLocalWorkspaceRestorePlan(
+      currentLibraryWithRelations,
+      currentDrafts,
+      imported,
+      { careerLibraryRaw: null, resumeDraftsRaw: null },
+    );
+
+    expect(plan.careerLibrary.items).toEqual([currentItem, addedItem]);
+    expect(plan.careerLibrary.evidenceRecords[0]?.label).toBe("Current evidence");
+    expect(plan.careerLibrary.evidenceRecords.map((record) => record.id)).toEqual([
+      "evidence-1",
+      "evidence-2",
+    ]);
+    expect(plan.careerLibrary.artifactReferences[0]?.label).toBe("Current artifact");
+    expect(plan.careerLibrary.artifactReferences.map((artifact) => artifact.id)).toEqual([
+      "artifact-1",
+      "artifact-2",
+    ]);
+    expect(plan.resumeDrafts.drafts[0]?.resume.name).toBe("Current draft");
+    expect(plan.resumeDrafts.drafts.map((draft) => draft.id)).toEqual([
+      "default-resume",
+      "draft-2",
+    ]);
+    expect(plan.resumeDrafts.activeDraftId).toBe("default-resume");
+    expect(plan.resumeDrafts.snapshots.map((snapshot) => snapshot.id)).toEqual([
+      "snapshot-conflict",
+      "snapshot-2",
+    ]);
+    expect(plan.resumeDrafts.snapshots[0]?.targetApplicationId).toBe(
+      "current-application",
+    );
+    expect(plan.counts).toMatchObject({
+      itemsAdded: 1,
+      evidenceAdded: 1,
+      artifactsAdded: 1,
+      draftsAdded: 1,
+      snapshotsAdded: 1,
+      conflicts: 5,
+    });
+    expect(plan.conflicts).toEqual(
+      expect.arrayContaining([
+        'Career Library item "claim-1" already exists; the current record was kept.',
+        'Evidence Record "evidence-1" already exists; the current record was kept.',
+        'Artifact Reference "artifact-1" already exists; the current record was kept.',
+        'Working Draft "default-resume" already exists; the current record was kept.',
+        'Submitted Snapshot "snapshot-conflict" already exists; the current record was kept.',
+      ]),
+    );
+  });
+
+  it("restores archived content over only the untouched initial draft", () => {
+    const currentDrafts = createInitialResumeDraftStore();
+    const importedDrafts = createInitialResumeDraftStore();
+    importedDrafts.drafts[0]!.resume.name = "Morgan Lee";
+    const imported = parseLocalWorkspaceBackup(
+      serializeLocalWorkspaceBackup(
+        { version: 3, items: [], evidenceRecords: [], artifactReferences: [] },
+        importedDrafts,
+        createdAt,
+      ),
+    );
+
+    const plan = createLocalWorkspaceRestorePlan(
+      { version: 3, items: [], evidenceRecords: [], artifactReferences: [] },
+      currentDrafts,
+      imported,
+      { careerLibraryRaw: null, resumeDraftsRaw: null },
+    );
+
+    expect(plan.resumeDrafts.drafts[0]?.resume.name).toBe("Morgan Lee");
+    expect(plan.counts.draftsAdded).toBe(1);
+    expect(plan.counts.conflicts).toBe(0);
+    expect(plan.resumeDrafts.activeDraftId).toBe("default-resume");
+  });
+
+  it("rejects stale previews and rolls back a failed multi-key write", () => {
+    const values = new Map<string, string>();
+    let failDraftWrite = true;
+    const storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => {
+        if (key === RESUME_DRAFT_STORAGE_KEY && failDraftWrite) {
+          failDraftWrite = false;
+          throw new Error("simulated quota failure");
+        }
+        values.set(key, value);
+      },
+      removeItem: (key) => {
+        values.delete(key);
+      },
+    };
+    const current = readLocalWorkspaceForRestore(storage);
+    const imported = parseLocalWorkspaceBackup(
+      serializeLocalWorkspaceBackup(
+        {
+          version: 3,
+          items: [makeItem("claim-restore", "Restored claim")],
+          evidenceRecords: [],
+          artifactReferences: [],
+        },
+        createInitialResumeDraftStore(),
+        createdAt,
+      ),
+    );
+    const plan = createLocalWorkspaceRestorePlan(
+      current.careerLibrary,
+      current.resumeDrafts,
+      imported,
+      current.baseline,
+    );
+
+    expect(() => applyLocalWorkspaceRestore(storage, plan)).toThrow(
+      "saved data was restored",
+    );
+    expect(values.has(CAREER_LIBRARY_STORAGE_KEY)).toBe(false);
+    expect(values.has(RESUME_DRAFT_STORAGE_KEY)).toBe(false);
+
+    const stalePlan = createLocalWorkspaceRestorePlan(
+      current.careerLibrary,
+      current.resumeDrafts,
+      imported,
+      current.baseline,
+    );
+    values.set(CAREER_LIBRARY_STORAGE_KEY, "changed after preview");
+    expect(() => applyLocalWorkspaceRestore(storage, stalePlan)).toThrow(
+      "changed after the restore preview",
+    );
+    expect(values.get(CAREER_LIBRARY_STORAGE_KEY)).toBe("changed after preview");
+  });
+
+  it("reports when a failed restore cannot fully roll back", () => {
+    const values = new Map<string, string>();
+    const storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => {
+        if (key === RESUME_DRAFT_STORAGE_KEY) {
+          throw new Error("simulated quota failure");
+        }
+        values.set(key, value);
+      },
+      removeItem: () => {
+        throw new Error("simulated rollback failure");
+      },
+    };
+    const current = readLocalWorkspaceForRestore(storage);
+    const imported = parseLocalWorkspaceBackup(
+      serializeLocalWorkspaceBackup(
+        { version: 3, items: [], evidenceRecords: [], artifactReferences: [] },
+        createInitialResumeDraftStore(),
+        createdAt,
+      ),
+    );
+    const plan = createLocalWorkspaceRestorePlan(
+      current.careerLibrary,
+      current.resumeDrafts,
+      imported,
+      current.baseline,
+    );
+
+    expect(() => applyLocalWorkspaceRestore(storage, plan)).toThrow(
+      "rollback could not restore",
+    );
+    expect(values.has(CAREER_LIBRARY_STORAGE_KEY)).toBe(true);
+  });
 });
+
+function makeItem(id: string, canonicalText: string): CareerLibraryItem {
+  return {
+    id,
+    type: "experience",
+    canonicalText,
+    tags: [],
+    skills: [],
+    metrics: [],
+    verificationStatus: "unverified",
+    createdAt,
+    updatedAt: createdAt,
+  };
+}
