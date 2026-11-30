@@ -18,7 +18,7 @@ live preview and browser-based printing.
 - [x] **1A Alpha** — Evidence records, provenance, verification states
 - [x] **1B Bravo** — Approved wording variants and artifact references
 - [x] **1C Charlie** — Export contracts and local workspace backup
-- [ ] **1D Delta** — Round-trip and evidence/export hardening
+- [x] **1D Delta** — Round-trip and evidence/export hardening
 
 See [Phase 1 acceptance criteria](./docs/phase-1-roadmap.md) for the current
 contracts, scope, and milestone validation requirements. Phase 1 does not
@@ -108,9 +108,13 @@ include Saved Job → Tailored Draft functionality.
   interchange file. It does not include drafts or submitted snapshots.
 - **Local Workspace Backup** downloads a versioned JSON archive of browser-owned
   Career Library data, Working Drafts, and Submitted Snapshots. It is
-  export-only for now; restore is not yet available. Career Profile, Search
-  Preferences, Job Discovery data, credentials, and session-only uploaded font
-  files are excluded.
+  separate from presentation and Career Library interchange exports. Import
+  validates the archive and previews a merge-only restore: missing IDs are
+  added, existing records and snapshots are kept on conflicts, and write
+  failures are rolled back where possible. Career Profile, Search Preferences,
+  Job Discovery data, credentials, and session-only uploaded font files are
+  excluded. Browser-local storage remains same-browser and cross-tab writes
+  are not transactional.
 - PDF files are generated directly from resume presentation data with
   selectable text, Letter page dimensions, fixed margins, no app chrome, and
   fixed PDF metadata dates. PDF export does not use browser printing.

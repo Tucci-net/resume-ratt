@@ -36,15 +36,16 @@ automation system.
   accepted by the Resume JSON importer. Local-only Artifact Reference URIs are
   labeled non-portable and no local file is uploaded.
 - A versioned local workspace backup exports browser-owned Career Library
-  records, Working Drafts, and Submitted Snapshots. It is read-only and
-  export-only; Career Profile, Search Preferences, Job Discovery data,
-  credentials, and session-only uploaded font files are excluded. Restore is
-  deferred to 1D.
+  records, Working Drafts, and Submitted Snapshots. Export is read-only;
+  Career Profile, Search Preferences, Job Discovery data, credentials, and
+  session-only uploaded font files are excluded. Restore is previewed and
+  merge-only; current IDs and historical snapshots are preserved on conflicts.
 - Career Profile and Search Preferences are file-backed and separately owned;
   Job Discovery is a local development feature with its own JSON store.
-- Browser-local data is not synchronization, server persistence, or a complete
-  backup. A browser font upload is session-only and is not included in the
-  current draft store.
+- Browser-local data is not synchronization or server persistence. The local
+  workspace backup covers only its declared browser-owned records; it is not a
+  backup of the full application or server-owned data. A browser font upload
+  is session-only and is not included in the current draft store.
 
 These current behaviors are implemented in `lib/resume/model.ts`,
 `lib/resume/persistence.ts`, `lib/resume/lifecycle.ts`,
@@ -167,6 +168,28 @@ for the declared browser-owned scope; hidden-section exclusion in presentation
 formats; snapshot preservation; and visible export errors.
 
 ## 1D Delta — Round-Trip, Migration, and Restore Hardening
+
+### Implemented scope
+
+- Backup archives are versioned and fully validated before a restore preview.
+  Unsupported versions, malformed schemas, and unsupported declared scopes
+  fail without writing to local storage.
+- Restore adds missing Career Library, Evidence Record, Artifact Reference,
+  Working Draft, and Submitted Snapshot IDs. Existing records remain
+  unchanged on conflicts; the active draft remains selected and historical
+  snapshots are never rewritten.
+- A pristine, untouched starter draft is treated as an empty-workspace
+  placeholder so its matching archived draft can be restored without losing
+  user content or reporting a false ID conflict.
+- The preview lists additions, ID conflicts, and unresolved relationships.
+  Applying is an explicit action; canceling makes no writes. A stale preview
+  is rejected if either local storage key changed before apply.
+- Two-key storage writes attempt rollback if a write fails and report when
+  rollback itself is incomplete. Browser-local storage remains same-browser;
+  concurrent cross-tab writes are not transactional.
+- Clean-browser restore, conflict preservation, malformed archive rejection,
+  stale-preview prevention, write rollback, and post-reload data are covered by
+  unit and browser E2E tests.
 
 ### Target contract
 
