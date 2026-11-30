@@ -28,6 +28,10 @@ const SECTION_TYPES: Record<string, CareerLibraryItemType> = {
 };
 
 export function parseResumeText(input: string): ResumeImportCandidate[] {
+  return parseText(input, false);
+}
+
+function parseText(input: string, preserveBullets: boolean): ResumeImportCandidate[] {
   const sections: Array<{ title: string; type: CareerLibraryItemType; lines: string[] }> = [];
   let current: (typeof sections)[number] | undefined;
 
@@ -53,7 +57,7 @@ export function parseResumeText(input: string): ResumeImportCandidate[] {
               .filter(Boolean)
               .join(type === "skill" ? ", " : " "),
           ]
-        : groupLines(lines);
+        : groupLines(lines, preserveBullets);
 
     return chunks.map((text) => ({
       id: createId(),
@@ -70,7 +74,7 @@ export function parseResumeMarkdown(input: string): ResumeImportCandidate[] {
   const sectionIndex = lines.findIndex((line) => sectionTypeFor(line) !== null);
   const headerLines = sectionIndex < 0 ? lines : lines.slice(0, sectionIndex);
   const bodyLines = sectionIndex < 0 ? [] : lines.slice(sectionIndex);
-  const candidates = parseResumeText(bodyLines.join("\n"));
+  const candidates = parseText(bodyLines.join("\n"), true);
   const contact = parseMarkdownContact(headerLines);
   return contact ? [contact, ...candidates] : candidates;
 }
@@ -167,7 +171,7 @@ function parseMarkdownContact(
   };
 }
 
-function groupLines(lines: string[]): string[] {
+function groupLines(lines: string[], preserveBullets: boolean): string[] {
   const groups: string[] = [];
   let current: string[] = [];
   for (const line of lines) {
@@ -176,7 +180,9 @@ function groupLines(lines: string[]): string[] {
       current = [];
       continue;
     }
-    const text = line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim();
+    const text = (preserveBullets
+      ? line
+      : line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "")).trim();
     if (text) {
       current.push(text);
     }

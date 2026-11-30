@@ -4,7 +4,7 @@ Resume Ratt provides an editable career profile and a resume editor with a
 live preview and browser-based printing.
 ## Project status
 
-**Current milestone: 1A Alpha'**
+**Current milestone: 1A Alphaz'**
 ## Roadmap
 
 ### Phase 0 — Foundation
@@ -63,10 +63,13 @@ live preview and browser-based printing.
   - **Submitted Snapshot — Immutable History:** submission content and the
     exact Career Library IDs, evidence IDs, variants, canonical revisions, and
     evidence text used at submission. Later draft or Career Library edits do
-    not rewrite a snapshot.
+    not rewrite a snapshot. Hidden sections are retained in the snapshot's
+    draft content but excluded from its submitted evidence list and exports.
 - Canonical revisions changing flag linked working drafts as stale without
   rewriting their presentation. Draft wording can be kept draft-only or
   explicitly proposed as a Career Library wording variant.
+- Removed linked summary passages and skills can be added back to a Working
+  Draft without changing previously submitted snapshots.
 - Career Library JSON/Markdown imports reconcile by ID and revision, rejecting
   stale edits rather than overwriting newer changes.
 - **Import Resume** accepts pasted plain text, Markdown, and JSON. Recognized
@@ -83,6 +86,9 @@ live preview and browser-based printing.
 - Markdown Resume exports can be loaded by **Import Resume**, reviewed, and
   approved back into the Career Library and Working Draft. Conventional section
   headings, contact details, and structured entry fields are reconstructed.
+- The résumé JSON importer accepts supported generic résumé fields, but does
+  not currently re-import Resume Ratt's own JSON export; use Markdown for that
+  round trip.
 - **Export Career Data** is separate from Resume export and downloads the
   canonical Career Library as a Markdown vault or JSON. A backup archive is
   not yet available.
@@ -288,6 +294,13 @@ pnpm test:e2e
 pnpm build
 ```
 
-The Playwright tests start the development server, use an isolated temporary
-copy of the John Smith profile, and check dashboard save/reload alongside the
-resume editor workflow.
+By default Playwright builds and starts the production app with an isolated
+synthetic profile and job store. Development-only profile edits, search
+preferences, and Job Discovery tests are skipped in that run. To include those
+tests on Windows PowerShell, run:
+
+```powershell
+$env:RESUME_RATT_E2E_DEVELOPMENT = "true"
+pnpm test:e2e
+Remove-Item Env:\RESUME_RATT_E2E_DEVELOPMENT
+```

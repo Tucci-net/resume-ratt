@@ -92,26 +92,22 @@ export function useResumeDrafts() {
   useEffect(() => {
     if (!isLoaded || recoveryRequired || !store) return;
 
-    const timer = window.setTimeout(() => {
-      setStatus("saving");
-      try {
-        window.localStorage.setItem(
-          RESUME_DRAFT_STORAGE_KEY,
-          serializeResumeDraftStore(store),
-        );
-        setSaveError("");
-        setStatus("saved");
-      } catch (error) {
-        setSaveError(
-          error instanceof Error
-            ? error.message
-            : "Your changes could not be saved in this browser.",
-        );
-        setStatus("error");
-      }
-    }, 500);
-
-    return () => window.clearTimeout(timer);
+    setStatus("saving");
+    try {
+      window.localStorage.setItem(
+        RESUME_DRAFT_STORAGE_KEY,
+        serializeResumeDraftStore(store),
+      );
+      setSaveError("");
+      setStatus("saved");
+    } catch (error) {
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : "Your changes could not be saved in this browser.",
+      );
+      setStatus("error");
+    }
   }, [isLoaded, recoveryRequired, store]);
 
   const updateActiveDraft = useCallback(

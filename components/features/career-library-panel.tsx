@@ -148,11 +148,10 @@ export function CareerLibraryPanel({
     resumeText: string,
     relationship: "copy" | "reference",
   ) {
-    if (
-      resume.careerLibraryReferences.some(
-        (reference) => reference.libraryItemId === item.id,
-      )
-    ) {
+    const existingReference = resume.careerLibraryReferences.find(
+      (reference) => reference.libraryItemId === item.id,
+    );
+    if (existingReference?.resumeText.trim()) {
       setError("This Career Library item is already used in this resume.");
       return;
     }
@@ -292,10 +291,11 @@ export function CareerLibraryPanel({
 
       return {
         ...updated,
-        careerLibraryReferences: [
-          ...current.careerLibraryReferences,
-          reference,
-        ],
+        careerLibraryReferences: existingReference
+          ? current.careerLibraryReferences.map((entry) =>
+              entry.libraryItemId === item.id ? reference : entry,
+            )
+          : [...current.careerLibraryReferences, reference],
       };
     });
     setError("");
@@ -944,6 +944,9 @@ function appendImportedItems(
           const [startDate = "", endDate = ""] = splitDateRange(
             parsed.fields.get("Dates") ?? "",
           );
+          const hasBullets = item.canonicalText
+            .split("\n")
+            .some((line) => /^\s*(?:[-*•]|\d+[.)])\s+/.test(line));
           updated.projects = [
             ...updated.projects,
             {
@@ -955,8 +958,10 @@ function appendImportedItems(
               url: markdownLinkTarget(parsed.fields.get("URL") ?? ""),
               description:
                 parsed.fields.get("Description") ??
-                parsed.bodyLines.join("\n"),
-              accomplishments: [],
+                (hasBullets ? "" : parsed.bodyLines.join("\n")),
+              accomplishments: parsed.fields.has("Description") || hasBullets
+                ? parsed.bodyLines
+                : [],
             },
           ];
         }
