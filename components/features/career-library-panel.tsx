@@ -751,8 +751,9 @@ export function CareerLibraryPanel({
               >
                 <h3 className="font-medium">Export Career Data</h3>
                 <p className="mt-1 text-sm text-neutral-500">
-                  Export canonical Career Library evidence, separately from
-                  any résumé draft.
+                  Versioned, importable Career Library interchange data.
+                  Includes evidence and artifact relationships, not drafts or
+                  submitted snapshots.
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button

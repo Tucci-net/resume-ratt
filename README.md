@@ -17,7 +17,7 @@ live preview and browser-based printing.
 ### Phase 1 — Evidence & Portability
 - [x] **1A Alpha** — Evidence records, provenance, verification states
 - [x] **1B Bravo** — Approved wording variants and artifact references
-- [ ] **1C Charlie** — Resume and career-data exports
+- [x] **1C Charlie** — Export contracts and local workspace backup
 - [ ] **1D Delta** — Round-trip and evidence/export hardening
 
 See [Phase 1 acceptance criteria](./docs/phase-1-roadmap.md) for the current
@@ -93,6 +93,9 @@ include Saved Job → Tailored Draft functionality.
   plain text, JSON, or PDF. The Markdown is human-readable, preserves visible
   section ordering and links, and intentionally omits Career Library IDs,
   evidence references, and revision metadata.
+- Resume JSON is presentation-only; the résumé JSON importer does not accept
+  Resume Ratt's own JSON export. Markdown is the supported reviewed import
+  path.
 - Markdown Resume exports can be loaded by **Import Resume**, reviewed, and
   approved back into the Career Library and Working Draft. Conventional section
   headings, contact details, and structured entry fields are reconstructed.
@@ -101,8 +104,13 @@ include Saved Job → Tailored Draft functionality.
   round trip.
 - **Export Career Data** is separate from Resume export and downloads the
   canonical Career Library, Evidence Records, Artifact References, and their
-  relationships as a Markdown vault or versioned JSON. A complete backup
-  archive is not yet available.
+  relationships as an importable Markdown vault or versioned JSON
+  interchange file. It does not include drafts or submitted snapshots.
+- **Local Workspace Backup** downloads a versioned JSON archive of browser-owned
+  Career Library data, Working Drafts, and Submitted Snapshots. It is
+  export-only for now; restore is not yet available. Career Profile, Search
+  Preferences, Job Discovery data, credentials, and session-only uploaded font
+  files are excluded.
 - PDF files are generated directly from resume presentation data with
   selectable text, Letter page dimensions, fixed margins, no app chrome, and
   fixed PDF metadata dates. PDF export does not use browser printing.
