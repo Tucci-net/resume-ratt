@@ -90,6 +90,10 @@ export function parseResumeJson(input: string): ResumeImportCandidate[] {
   if (!isRecord(value)) {
     throw new Error("The résumé JSON must contain an object.");
   }
+const resumeValue =
+  Object.hasOwn(value, "content") && isRecord(value.content)
+    ? value.content
+    : value;
 
   const sectionKeys: Array<[string, string[], boolean]> = [
     ["summary", ["summary", "profile", "objective"], false],
@@ -106,9 +110,9 @@ export function parseResumeJson(input: string): ResumeImportCandidate[] {
   const candidates: ResumeImportCandidate[] = [];
 
   for (const [heading, keys, splitCollection] of sectionKeys) {
-    const key = keys.find((candidate) => Object.hasOwn(value, candidate));
+    const key = keys.find((candidate) => Object.hasOwn(resumeValue, candidate));
     if (!key) continue;
-    const sectionValue = value[key];
+   const sectionValue = resumeValue[key];
     const values =
       splitCollection && Array.isArray(sectionValue)
         ? sectionValue
