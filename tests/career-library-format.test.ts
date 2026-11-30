@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   parseCareerLibraryJson,
+  parseCareerLibraryJsonDocument,
   parseCareerLibraryMarkdown,
+  parseCareerLibraryMarkdownDocument,
   serializeCareerLibraryJson,
   serializeCareerLibraryMarkdown,
 } from "../lib/career-library/format";
@@ -82,6 +84,39 @@ describe("Career Library interchange formats", () => {
         serializeCareerLibraryMarkdown(restrictedItems),
       ),
     ).toEqual(restrictedItems);
+  });
+
+  it("round-trips evidence records and claim links in JSON and Markdown", () => {
+    const store = {
+      version: 2 as const,
+      items: [{
+        ...items[0]!,
+        evidenceIds: ["evidence-1"],
+        variants: [{
+          id: "variant-evidence-1",
+          text: "Reduced deployment time by 35% with automation.",
+          status: "approved" as const,
+          evidenceIds: ["evidence-1"],
+          createdAt: "2026-02-03T04:05:06.000Z",
+        }],
+      }],
+      evidenceRecords: [{
+        schemaVersion: 1 as const,
+        id: "evidence-1",
+        sourceType: "document" as const,
+        label: "Employment review",
+        reference: "review.pdf",
+        excerpt: "Reduced deployment time by 35%.",
+        verificationStatus: "self-verified" as const,
+        createdAt: "2026-01-02T03:04:05.000Z",
+        updatedAt: "2026-02-03T04:05:06.000Z",
+      }],
+    };
+
+    expect(parseCareerLibraryJsonDocument(serializeCareerLibraryJson(store))).toEqual(store);
+    expect(
+      parseCareerLibraryMarkdownDocument(serializeCareerLibraryMarkdown(store)),
+    ).toEqual(store);
   });
 
   it("accepts block-style YAML string arrays", () => {

@@ -78,6 +78,132 @@ Cloud Reliability Certificate`);
   );
 });
 
+test("links Evidence Records to a Working Draft, confirms edited wording, and snapshots provenance", async ({
+  page,
+}) => {
+  const library = await openCareerLibrary(page);
+  await addLibraryItem(library, "summary", "Reliable systems engineer");
+  const itemCard = library
+    .locator("article")
+    .filter({ hasText: "summary · unverified" })
+    .first();
+  const itemId = await page.evaluate(() => {
+    const raw = localStorage.getItem("resume-ratt:career-library");
+    if (!raw) return "";
+    return JSON.parse(raw).items[0]?.id ?? "";
+  });
+  expect(itemId).toBeTruthy();
+
+  await library
+    .getByLabel("Career Library claim for evidence")
+    .selectOption(itemId);
+  await library.getByLabel("Evidence source label").fill("Synthetic performance review");
+  await library
+    .getByLabel("Evidence source reference")
+    .fill("review-2026.pdf");
+  await library
+    .getByLabel("Evidence excerpt")
+    .fill("Maintained reliable services.");
+  await library.getByRole("button", { name: "Create and link Evidence Record" }).click();
+  await expect(itemCard).toContainText("Synthetic performance review");
+  await itemCard
+    .getByLabel("Evidence status for Synthetic performance review")
+    .selectOption("verified");
+
+  await itemCard
+    .getByLabel("Resume-specific wording")
+    .fill("Maintained reliable services for production customers.");
+  await itemCard.getByRole("button", { name: "Add to resume" }).click();
+  await library
+    .getByRole("button", {
+      name: "Propose as a new Career Library wording variant",
+    })
+    .click();
+  await expect(itemCard).toContainText("Synthetic performance review");
+  const confirmWording = library.getByRole("button", {
+    name: "I confirm this draft wording is accurate",
+  });
+  await expect(confirmWording).toBeVisible();
+  await confirmWording.click();
+  await expect(library).toContainText("user-confirmed");
+
+  await page.getByLabel("Target job or application ID").fill("evidence-workflow-test");
+  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.waitForFunction((expectedItemId) => {
+    const raw = localStorage.getItem("resume-ratt:drafts");
+    if (!raw) return false;
+    const store = JSON.parse(raw) as {
+      snapshots: Array<{
+        targetApplicationId: string;
+        sources: Array<{
+          libraryItemId: string;
+          evidenceIds: string[];
+          provenanceStatus?: string;
+        }>;
+      }>;
+    };
+    const snapshot = store.snapshots.find(
+      (entry) => entry.targetApplicationId === "evidence-workflow-test",
+    );
+    return snapshot?.sources.some(
+      (source) =>
+        source.libraryItemId === expectedItemId &&
+        source.evidenceIds.length === 1 &&
+        source.provenanceStatus === "user-confirmed",
+    );
+  }, itemId);
+
+  await itemCard
+    .getByRole("button", { name: "Archive Evidence Record" })
+    .click();
+  await expect(itemCard).toContainText(
+    "no longer counts as current support",
+  );
+  const archivedEvidenceAndSnapshot = await page.evaluate((expectedItemId) => {
+    const library = JSON.parse(
+      localStorage.getItem("resume-ratt:career-library") ?? "{}",
+    );
+    const drafts = JSON.parse(
+      localStorage.getItem("resume-ratt:drafts") ?? "{}",
+    );
+    const evidence = library.evidenceRecords?.[0];
+    const snapshot = drafts.snapshots?.find(
+      (entry: { targetApplicationId: string }) =>
+        entry.targetApplicationId === "evidence-workflow-test",
+    );
+    return {
+      evidenceArchived: Boolean(evidence?.archivedAt),
+      snapshotSource: snapshot?.sources?.find(
+        (source: { libraryItemId: string }) =>
+          source.libraryItemId === expectedItemId,
+      ),
+    };
+  }, itemId);
+  expect(archivedEvidenceAndSnapshot.evidenceArchived).toBe(true);
+  expect(archivedEvidenceAndSnapshot.snapshotSource).toMatchObject({
+    libraryItemId: itemId,
+    provenanceStatus: "user-confirmed",
+  });
+  expect(archivedEvidenceAndSnapshot.snapshotSource.evidenceIds).toHaveLength(1);
+  expect(archivedEvidenceAndSnapshot.snapshotSource.variantId).toBeTruthy();
+  await expect(itemCard).toContainText(
+    "Supporting evidence is archived and no longer counts as current support.",
+  );
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Summary" })).toHaveValue(
+    "Maintained reliable services for production customers.",
+  );
+  await page.getByRole("button", { name: /Career Library/ }).click();
+  const reloadedCard = page
+    .getByRole("region", { name: /Career Library/ })
+    .locator("article")
+    .filter({ hasText: "summary · unverified" })
+    .first();
+  await expect(reloadedCard).toContainText("Synthetic performance review");
+  await expect(reloadedCard).toContainText("verified");
+  await expect(reloadedCard).toContainText("archived");
+});
+
 test("round-trips a Markdown résumé through review and Career Library export/import", async ({
   page,
 }) => {

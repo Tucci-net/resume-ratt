@@ -69,6 +69,54 @@ describe("Career Library and résumé lifecycle boundaries", () => {
     expect(item.canonicalRevisionId).toBe("revision-1");
   });
 
+  it("marks changed linked wording ambiguous and restores exact status when reverted", () => {
+    const previous = {
+      ...INITIAL_RESUME,
+      experience: [{
+        id: item.id,
+        employer: "Example Co",
+        jobTitle: "Engineer",
+        location: "",
+        startDate: "",
+        endDate: "",
+        currentRole: false,
+        accomplishments: [],
+      }],
+      careerLibraryReferences: [{
+        libraryItemId: item.id,
+        type: item.type,
+        section: "experience" as const,
+        relationship: "reference" as const,
+        resumeText: item.canonicalText,
+        canonicalTextAtLink: item.canonicalText,
+        provenanceStatus: "exact" as const,
+        evidenceIds: ["evidence-1"],
+      }],
+    };
+    const changed = updateDraftPresentationReferences(previous, {
+      ...previous,
+      experience: [{
+        ...previous.experience[0]!,
+        jobTitle: "Staff Engineer",
+      }],
+    });
+
+    expect(changed.careerLibraryReferences[0]).toMatchObject({
+      resumeText: "Staff Engineer — Example Co",
+      provenanceStatus: "ambiguous",
+      evidenceIds: ["evidence-1"],
+    });
+
+    const reverted = updateDraftPresentationReferences(changed, {
+      ...changed,
+      experience: [{
+        ...changed.experience[0]!,
+        jobTitle: "Engineer",
+      }],
+    });
+    expect(reverted.careerLibraryReferences[0]?.provenanceStatus).toBe("exact");
+  });
+
   it("flags a working draft when its linked canonical revision changes", () => {
     const resume = {
       ...INITIAL_RESUME,
@@ -285,7 +333,7 @@ describe("Career Library and résumé lifecycle boundaries", () => {
 
   it("promotes draft wording only as a proposed variant, preserving canonical evidence", () => {
     const result = proposeCareerLibraryVariant(
-      item,
+      { ...item, evidenceIds: ["evidence-1"] },
       "Staff Engineer at Example Co",
       "draft-1",
       "2026-02-01T00:00:00.000Z",
@@ -298,6 +346,7 @@ describe("Career Library and résumé lifecycle boundaries", () => {
       id: "variant-1",
       text: "Staff Engineer at Example Co",
       status: "proposed",
+      evidenceIds: ["evidence-1"],
       sourceDraftId: "draft-1",
     });
   });
@@ -327,6 +376,7 @@ describe("Career Library and résumé lifecycle boundaries", () => {
         canonicalRevisionId: "revision-1",
         canonicalTextAtLink: item.canonicalText,
         evidenceIds: ["evidence-1"],
+        provenanceStatus: "user-confirmed",
       },
     ];
 
@@ -350,6 +400,7 @@ describe("Career Library and résumé lifecycle boundaries", () => {
     expect(snapshot.sources[0]).toMatchObject({
       libraryItemId: item.id,
       evidenceIds: ["evidence-1"],
+      provenanceStatus: "user-confirmed",
       canonicalRevisionId: "revision-1",
       canonicalTextAtSubmission: item.canonicalText,
     });

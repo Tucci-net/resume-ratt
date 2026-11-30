@@ -61,8 +61,36 @@ export type CareerLibraryVariant = {
   id: string;
   text: string;
   status: "proposed" | "approved" | "rejected";
+  evidenceIds?: string[];
   sourceDraftId?: string;
   createdAt: string;
+};
+
+export type EvidenceSourceType =
+  | "legacy-source"
+  | "document"
+  | "website"
+  | "repository"
+  | "user-attestation"
+  | "other";
+
+export type EvidenceVerificationStatus =
+  | "unverified"
+  | "self-verified"
+  | "verified"
+  | "legacy-derived";
+
+export type EvidenceRecord = {
+  schemaVersion: 1;
+  id: string;
+  sourceType: EvidenceSourceType;
+  label: string;
+  reference?: string;
+  excerpt?: string;
+  verificationStatus: EvidenceVerificationStatus;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string;
 };
 
 export type CareerLibraryItem = {
@@ -75,6 +103,7 @@ export type CareerLibraryItem = {
   metrics: string[];
   restricted?: boolean;
   variants?: CareerLibraryVariant[];
+  evidenceIds?: string[];
   source?: string;
   verificationStatus: CareerLibraryVerificationStatus;
   createdAt: string;
@@ -85,6 +114,18 @@ export type CareerLibraryDocument = {
   version: 1;
   items: CareerLibraryItem[];
 };
+
+export type CareerLibraryStore = {
+  version: 2;
+  items: CareerLibraryItem[];
+  evidenceRecords: EvidenceRecord[];
+};
+
+export type ResumeProvenanceStatus =
+  | "exact"
+  | "derived"
+  | "user-confirmed"
+  | "ambiguous";
 
 export type ResumeLibraryReference = {
   libraryItemId: string;
@@ -97,6 +138,7 @@ export type ResumeLibraryReference = {
   canonicalTextAtLink?: string;
   evidenceIds?: string[];
   variantId?: string;
+  provenanceStatus?: ResumeProvenanceStatus;
 };
 
 export type ResumeContent = {
@@ -142,6 +184,7 @@ export type ResumeSnapshotSource = {
   variantId?: string;
   canonicalRevisionId: string;
   canonicalTextAtSubmission: string;
+  provenanceStatus?: ResumeProvenanceStatus;
 };
 
 type DeepReadonly<T> = T extends (...args: never[]) => unknown

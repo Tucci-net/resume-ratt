@@ -86,6 +86,12 @@ const resumeReferenceSchema = z.object({
   canonicalTextAtLink: z.string().optional(),
   evidenceIds: z.array(z.string()).optional(),
   variantId: z.string().optional(),
+  provenanceStatus: z.enum([
+    "exact",
+    "derived",
+    "user-confirmed",
+    "ambiguous",
+  ]).optional(),
 });
 const resumeSchema = z.object({
   name: z.string(),
@@ -120,6 +126,12 @@ const snapshotSourceSchema = z.object({
   variantId: z.string().optional(),
   canonicalRevisionId: z.string().min(1),
   canonicalTextAtSubmission: z.string(),
+  provenanceStatus: z.enum([
+    "exact",
+    "derived",
+    "user-confirmed",
+    "ambiguous",
+  ]).optional(),
 });
 const snapshotSchema = z.object({
   id: z.string().min(1),
