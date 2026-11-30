@@ -6,6 +6,7 @@ import {
   serializeCareerLibraryStore,
 } from "@/lib/career-library/persistence";
 import type {
+  ArtifactReference,
   CareerLibraryItem,
   EvidenceRecord,
 } from "@/lib/resume/model";
@@ -15,6 +16,7 @@ export const CAREER_LIBRARY_STORAGE_KEY = "resume-ratt:career-library";
 export function useCareerLibrary() {
   const [items, setItems] = useState<CareerLibraryItem[]>([]);
   const [evidenceRecords, setEvidenceRecords] = useState<EvidenceRecord[]>([]);
+  const [artifactReferences, setArtifactReferences] = useState<ArtifactReference[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [recoveryRequired, setRecoveryRequired] = useState(false);
   const [error, setError] = useState("");
@@ -27,6 +29,7 @@ export function useCareerLibrary() {
         const parsed = parseCareerLibraryStore(saved);
         setItems(parsed.store.items);
         setEvidenceRecords(parsed.store.evidenceRecords);
+        setArtifactReferences(parsed.store.artifactReferences);
         setMigrationWarnings([
           ...(parsed.migrated
             ? ["Legacy Career Library data was migrated; source and verification details were retained."]
@@ -51,7 +54,12 @@ export function useCareerLibrary() {
     try {
       window.localStorage.setItem(
         CAREER_LIBRARY_STORAGE_KEY,
-        serializeCareerLibraryStore({ version: 2, items, evidenceRecords }),
+        serializeCareerLibraryStore({
+          version: 3,
+          items,
+          evidenceRecords,
+          artifactReferences,
+        }),
       );
       if (migrationWarnings.length === 0) setError("");
     } catch (saveError) {
@@ -61,7 +69,14 @@ export function useCareerLibrary() {
           : "Career Library changes could not be saved in this browser.",
       );
     }
-  }, [items, evidenceRecords, isLoaded, recoveryRequired, migrationWarnings.length]);
+  }, [
+    items,
+    evidenceRecords,
+    artifactReferences,
+    isLoaded,
+    recoveryRequired,
+    migrationWarnings.length,
+  ]);
 
   const updateItems = useCallback(
     (update: (current: CareerLibraryItem[]) => CareerLibraryItem[]) => {
@@ -77,9 +92,17 @@ export function useCareerLibrary() {
     [],
   );
 
+  const updateArtifactReferences = useCallback(
+    (update: (current: ArtifactReference[]) => ArtifactReference[]) => {
+      setArtifactReferences((current) => update(current));
+    },
+    [],
+  );
+
   const startFreshAfterRecovery = useCallback(() => {
     setItems([]);
     setEvidenceRecords([]);
+    setArtifactReferences([]);
     setError("");
     setMigrationWarnings([]);
     setRecoveryRequired(false);
@@ -88,6 +111,7 @@ export function useCareerLibrary() {
   return {
     items,
     evidenceRecords,
+    artifactReferences,
     isLoaded,
     recoveryRequired,
     error,
@@ -95,6 +119,7 @@ export function useCareerLibrary() {
     setError,
     updateItems,
     updateEvidenceRecords,
+    updateArtifactReferences,
     startFreshAfterRecovery,
   };
 }

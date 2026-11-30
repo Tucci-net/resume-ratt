@@ -1,5 +1,7 @@
 import type {
+  ArtifactReference,
   CareerLibraryItem,
+  CareerLibraryVariant,
   CareerLibraryStore,
   EvidenceRecord,
 } from "@/lib/resume/model";
@@ -41,6 +43,8 @@ export function mergeCareerLibraryStore(
   conflicts: number;
   evidenceAdded: number;
   evidenceConflicts: number;
+  artifactAdded: number;
+  artifactConflicts: number;
 } {
   const items = reconcileCareerLibraryItems(existing.items, incoming.items);
   const evidenceById = new Map(existing.evidenceRecords.map((record) => [record.id, record]));
@@ -55,11 +59,26 @@ export function mergeCareerLibraryStore(
       evidenceConflicts += 1;
     }
   }
+  const artifactsById = new Map(
+    existing.artifactReferences.map((artifact) => [artifact.id, artifact]),
+  );
+  let artifactAdded = 0;
+  let artifactConflicts = 0;
+  for (const artifact of incoming.artifactReferences) {
+    const current = artifactsById.get(artifact.id);
+    if (!current) {
+      artifactsById.set(artifact.id, artifact);
+      artifactAdded += 1;
+    } else if (!sameArtifactReference(current, artifact)) {
+      artifactConflicts += 1;
+    }
+  }
   return {
     store: {
-      version: 2,
+      version: 3,
       items: items.items,
       evidenceRecords: [...evidenceById.values()],
+      artifactReferences: [...artifactsById.values()],
     },
     added: items.added,
     updated: items.updated,
@@ -67,6 +86,8 @@ export function mergeCareerLibraryStore(
     conflicts: items.conflicts,
     evidenceAdded,
     evidenceConflicts,
+    artifactAdded,
+    artifactConflicts,
   };
 }
 
@@ -112,6 +133,11 @@ export function reconcileCareerLibraryItems(
       ...imported,
       createdAt: current.createdAt,
       updatedAt: now,
+      variants: reconcileApprovedVariants(
+        current.variants ?? [],
+        imported.variants ?? [],
+        now,
+      ),
       ...(current.canonicalText !== imported.canonicalText ||
       current.type !== imported.type
         ? { canonicalRevisionId: createRevisionId() }
@@ -121,6 +147,49 @@ export function reconcileCareerLibraryItems(
           }),
     };
     updated += 1;
+  }
+
+  function reconcileApprovedVariants(
+    current: CareerLibraryVariant[],
+    imported: CareerLibraryVariant[],
+    now: string,
+  ): CareerLibraryVariant[] {
+    const currentById = new Map(current.map((variant) => [variant.id, variant]));
+    const retained = new Set<string>();
+    const result: CareerLibraryVariant[] = [];
+
+    for (const variant of imported) {
+      const previous = currentById.get(variant.id);
+      if (!previous || previous.status !== "approved") {
+        result.push(variant);
+        continue;
+      }
+      retained.add(previous.id);
+      if (variant.status === "archived") {
+        result.push({ ...previous, status: "archived" });
+        continue;
+      }
+      if (variant.text.trim() !== previous.text.trim()) {
+        result.push(previous);
+        result.push({
+          ...variant,
+          id: createRevisionId(),
+          status: "proposed",
+          approvedAt: undefined,
+          approvedBy: undefined,
+          createdAt: now,
+        });
+        continue;
+      }
+      result.push(previous);
+    }
+
+    for (const variant of current) {
+      if (variant.status === "approved" && !retained.has(variant.id)) {
+        result.push(variant);
+      }
+    }
+    return result;
   }
 
   return { items, added, updated, skipped, conflicts };
@@ -151,5 +220,12 @@ function sameCareerLibraryContent(
 }
 
 function sameEvidenceRecord(left: EvidenceRecord, right: EvidenceRecord): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function sameArtifactReference(
+  left: ArtifactReference,
+  right: ArtifactReference,
+): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }

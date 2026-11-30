@@ -88,7 +88,7 @@ describe("Career Library interchange formats", () => {
 
   it("round-trips evidence records and claim links in JSON and Markdown", () => {
     const store = {
-      version: 2 as const,
+      version: 3 as const,
       items: [{
         ...items[0]!,
         evidenceIds: ["evidence-1"],
@@ -96,6 +96,14 @@ describe("Career Library interchange formats", () => {
           id: "variant-evidence-1",
           text: "Reduced deployment time by 35% with automation.",
           status: "approved" as const,
+          evidenceIds: ["evidence-1"],
+          approvedAt: "2026-02-03T04:05:06.000Z",
+          approvedBy: "local-user",
+          createdAt: "2026-02-03T04:05:06.000Z",
+        }, {
+          id: "variant-archived",
+          text: "Previously proposed wording.",
+          status: "archived" as const,
           evidenceIds: ["evidence-1"],
           createdAt: "2026-02-03T04:05:06.000Z",
         }],
@@ -111,12 +119,79 @@ describe("Career Library interchange formats", () => {
         createdAt: "2026-01-02T03:04:05.000Z",
         updatedAt: "2026-02-03T04:05:06.000Z",
       }],
+      artifactReferences: [{
+        schemaVersion: 1 as const,
+        id: "artifact-1",
+        kind: "document" as const,
+        label: "Performance review",
+        uri: "file:///local/review.pdf",
+        detail: "Annual review excerpt.",
+        careerLibraryItemIds: [items[0]!.id],
+        evidenceIds: ["evidence-1"],
+        createdAt: "2026-01-02T03:04:05.000Z",
+        updatedAt: "2026-02-03T04:05:06.000Z",
+      }],
     };
 
     expect(parseCareerLibraryJsonDocument(serializeCareerLibraryJson(store))).toEqual(store);
     expect(
       parseCareerLibraryMarkdownDocument(serializeCareerLibraryMarkdown(store)),
     ).toEqual(store);
+  });
+
+  it("reads legacy version 2 JSON and version 1 Markdown evidence blocks", () => {
+    const record = {
+      schemaVersion: 1 as const,
+      id: "legacy-evidence",
+      sourceType: "document" as const,
+      label: "Legacy review",
+      verificationStatus: "legacy-derived" as const,
+      createdAt: "2026-01-02T03:04:05.000Z",
+      updatedAt: "2026-02-03T04:05:06.000Z",
+    };
+    const v2Json = JSON.stringify({
+      version: 2,
+      items: [items[0]],
+      evidenceRecords: [record],
+    });
+    const v1Markdown = [
+      serializeCareerLibraryMarkdown(items),
+      "<!-- resume-ratt-evidence-records:v1 -->",
+      "```json",
+      JSON.stringify([record], null, 2),
+      "```",
+    ].join("\n\n");
+
+    expect(parseCareerLibraryJsonDocument(v2Json)).toMatchObject({
+      version: 3,
+      evidenceRecords: [record],
+      artifactReferences: [],
+    });
+    expect(parseCareerLibraryMarkdownDocument(v1Markdown)).toMatchObject({
+      version: 3,
+      evidenceRecords: [record],
+      artifactReferences: [],
+    });
+  });
+
+  it("rejects Artifact References without a claim or Evidence Record relationship", () => {
+    expect(() =>
+      serializeCareerLibraryJson({
+        version: 3,
+        items: [],
+        evidenceRecords: [],
+        artifactReferences: [{
+          schemaVersion: 1,
+          id: "unlinked-artifact",
+          kind: "document",
+          label: "Unlinked document",
+          careerLibraryItemIds: [],
+          evidenceIds: [],
+          createdAt: "2026-01-02T03:04:05.000Z",
+          updatedAt: "2026-01-02T03:04:05.000Z",
+        }],
+      }),
+    ).toThrow("must relate to at least one claim or Evidence Record");
   });
 
   it("accepts block-style YAML string arrays", () => {

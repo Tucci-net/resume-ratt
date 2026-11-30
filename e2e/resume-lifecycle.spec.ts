@@ -110,6 +110,24 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
     .getByLabel("Evidence status for Synthetic performance review")
     .selectOption("verified");
 
+  const claimLinks = library.getByRole("group", {
+    name: "Related Career Library claims",
+  });
+  await claimLinks.getByLabel("Reliable systems engineer").check();
+  const evidenceLinks = library.getByRole("group", {
+    name: "Related Evidence Records",
+  });
+  await evidenceLinks.getByLabel("Synthetic performance review").check();
+  await library.getByLabel("Artifact label", { exact: true }).fill("Review document");
+  await library
+    .getByLabel("Artifact URI", { exact: true })
+    .fill("file:///local/review-2026.pdf");
+  await library
+    .getByLabel("Artifact detail", { exact: true })
+    .fill("Supporting annual performance review.");
+  await library.getByRole("button", { name: "Add Artifact Reference" }).click();
+  await expect(library).toContainText("Local-only reference · not portable to another device.");
+
   await itemCard
     .getByLabel("Resume-specific wording")
     .fill("Maintained reliable services for production customers.");
@@ -120,6 +138,8 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
     })
     .click();
   await expect(itemCard).toContainText("Synthetic performance review");
+  await itemCard.getByRole("button", { name: "Approve variant" }).click();
+  await expect(itemCard).toContainText("approved by local-user at");
   const confirmWording = library.getByRole("button", {
     name: "I confirm this draft wording is accurate",
   });
@@ -138,6 +158,7 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
         sources: Array<{
           libraryItemId: string;
           evidenceIds: string[];
+          artifactIds?: string[];
           provenanceStatus?: string;
         }>;
       }>;
@@ -149,9 +170,23 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
       (source) =>
         source.libraryItemId === expectedItemId &&
         source.evidenceIds.length === 1 &&
+        source.artifactIds?.length === 1 &&
         source.provenanceStatus === "user-confirmed",
     );
   }, itemId);
+
+  await page.getByRole("button", { name: /^Career Library/ }).first().click();
+  await page.getByRole("button", { name: "New draft" }).click();
+  await page.getByRole("button", { name: /^Career Library/ }).first().click();
+  const reusableItemCard = library
+    .locator("article")
+    .filter({ hasText: "summary · unverified" })
+    .first();
+  await reusableItemCard
+    .getByRole("button", { name: "Use approved wording" })
+    .click();
+  await reusableItemCard.getByRole("button", { name: "Add to resume" }).click();
+  await expect(library).toContainText("Provenance: derived");
 
   await itemCard
     .getByRole("button", { name: "Archive Evidence Record" })
@@ -159,6 +194,12 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
   await expect(itemCard).toContainText(
     "no longer counts as current support",
   );
+  await itemCard.getByRole("button", { name: "Archive variant" }).click();
+  await expect(itemCard).toContainText("archived");
+  await library
+    .getByRole("button", { name: "Archive Artifact Reference" })
+    .click();
+  await expect(library).toContainText("Artifact Reference archived");
   const archivedEvidenceAndSnapshot = await page.evaluate((expectedItemId) => {
     const library = JSON.parse(
       localStorage.getItem("resume-ratt:career-library") ?? "{}",
@@ -167,12 +208,14 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
       localStorage.getItem("resume-ratt:drafts") ?? "{}",
     );
     const evidence = library.evidenceRecords?.[0];
+    const artifact = library.artifactReferences?.[0];
     const snapshot = drafts.snapshots?.find(
       (entry: { targetApplicationId: string }) =>
         entry.targetApplicationId === "evidence-workflow-test",
     );
     return {
       evidenceArchived: Boolean(evidence?.archivedAt),
+      artifactArchived: Boolean(artifact?.archivedAt),
       snapshotSource: snapshot?.sources?.find(
         (source: { libraryItemId: string }) =>
           source.libraryItemId === expectedItemId,
@@ -180,14 +223,16 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
     };
   }, itemId);
   expect(archivedEvidenceAndSnapshot.evidenceArchived).toBe(true);
+  expect(archivedEvidenceAndSnapshot.artifactArchived).toBe(true);
   expect(archivedEvidenceAndSnapshot.snapshotSource).toMatchObject({
     libraryItemId: itemId,
     provenanceStatus: "user-confirmed",
   });
   expect(archivedEvidenceAndSnapshot.snapshotSource.evidenceIds).toHaveLength(1);
+  expect(archivedEvidenceAndSnapshot.snapshotSource.artifactIds).toHaveLength(1);
   expect(archivedEvidenceAndSnapshot.snapshotSource.variantId).toBeTruthy();
   await expect(itemCard).toContainText(
-    "Supporting evidence is archived and no longer counts as current support.",
+    "Supporting evidence is missing or archived and this variant cannot be presented as currently verified.",
   );
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Summary" })).toHaveValue(
@@ -202,6 +247,9 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
   await expect(reloadedCard).toContainText("Synthetic performance review");
   await expect(reloadedCard).toContainText("verified");
   await expect(reloadedCard).toContainText("archived");
+  await expect(page.getByRole("region", { name: /Career Library/ })).toContainText(
+    "Local-only reference · not portable to another device.",
+  );
 });
 
 test("round-trips a Markdown résumé through review and Career Library export/import", async ({

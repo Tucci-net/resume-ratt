@@ -135,6 +135,7 @@ export function ResumeBuilder() {
       const snapshot = submitActiveDraft(
         targetApplicationId,
         careerLibrary.items,
+        careerLibrary.artifactReferences,
       );
       setSelectedSnapshotId(snapshot.id);
       setSnapshotError("");
@@ -938,6 +939,9 @@ export function ResumeBuilder() {
                               evidenceIds: reference.evidenceIds
                                 ? [...reference.evidenceIds]
                                 : undefined,
+                              artifactIds: reference.artifactIds
+                                ? [...reference.artifactIds]
+                                : undefined,
                             }),
                           ),
                       }}
@@ -1003,6 +1007,20 @@ export function ResumeBuilder() {
                                   {"\n"}{current?.canonicalText ?? "Career Library record no longer exists."}
                                 </p>
                               </div>
+                              <p className="mt-2 text-xs text-neutral-500">
+                                Evidence IDs at submission: {source.evidenceIds.join(", ") || "none"}
+                              </p>
+                              <p className="text-xs text-neutral-500">
+                                Artifact references at submission: {(source.artifactIds ?? [])
+                                  .map((id) => {
+                                    const artifact = careerLibrary.artifactReferences.find(
+                                      (candidate) => candidate.id === id,
+                                    );
+                                    if (!artifact) return `Missing ${id}`;
+                                    return `${artifact.label}${artifact.archivedAt ? " (currently archived)" : ""}`;
+                                  })
+                                  .join(", ") || "none"}
+                              </p>
                             </li>
                           );
                         })}
@@ -1068,6 +1086,9 @@ function cloneSnapshotContent(
         ...reference,
         evidenceIds: reference.evidenceIds
           ? [...reference.evidenceIds]
+          : undefined,
+        artifactIds: reference.artifactIds
+          ? [...reference.artifactIds]
           : undefined,
       }),
     ),

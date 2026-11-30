@@ -1,4 +1,5 @@
 import type {
+  ArtifactReference,
   CareerLibraryItem,
   CareerLibraryVariant,
   ResumeContent,
@@ -103,7 +104,10 @@ export function proposeCareerLibraryVariant(
     throw new Error("This wording already matches the canonical career evidence.");
   }
   const existing = item.variants?.find(
-    (variant) => variant.text.trim() === normalized && variant.status !== "rejected",
+    (variant) =>
+      variant.text.trim() === normalized &&
+      variant.status !== "rejected" &&
+      variant.status !== "archived",
   );
   if (existing) {
     throw new Error("This wording variant has already been proposed.");
@@ -134,6 +138,7 @@ export function createResumeSnapshot(
   targetApplicationId: string,
   submittedAt = new Date().toISOString(),
   id = createId(),
+  artifactReferences: ArtifactReference[] = [],
 ): ResumeSnapshot {
   const target = targetApplicationId.trim();
   if (!target) throw new Error("Enter a target job or application ID before submitting.");
@@ -149,6 +154,18 @@ export function createResumeSnapshot(
     if (seen.has(reference.libraryItemId)) continue;
     seen.add(reference.libraryItemId);
     const item = itemsById.get(reference.libraryItemId);
+    const referencedEvidenceIds = reference.evidenceIds ?? [];
+    const artifactIds = new Set([
+      ...(reference.artifactIds ?? []),
+      ...artifactReferences
+        .filter((artifact) =>
+          artifact.careerLibraryItemIds.includes(reference.libraryItemId) ||
+          artifact.evidenceIds.some((evidenceId) =>
+            referencedEvidenceIds.includes(evidenceId),
+          ),
+        )
+        .map((artifact) => artifact.id),
+    ]);
     const currentRevisionId = item
       ? (item.canonicalRevisionId ?? item.updatedAt)
       : null;
@@ -160,6 +177,7 @@ export function createResumeSnapshot(
     sources.push({
       libraryItemId: reference.libraryItemId,
       evidenceIds: [...(reference.evidenceIds ?? [])],
+      artifactIds: [...artifactIds],
       ...(reference.variantId ? { variantId: reference.variantId } : {}),
       provenanceStatus: reference.provenanceStatus ?? "ambiguous",
       canonicalRevisionId: sourceRevisionId,

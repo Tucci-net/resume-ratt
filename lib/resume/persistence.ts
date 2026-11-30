@@ -85,6 +85,7 @@ const resumeReferenceSchema = z.object({
   canonicalRevisionId: z.string().min(1).optional(),
   canonicalTextAtLink: z.string().optional(),
   evidenceIds: z.array(z.string()).optional(),
+  artifactIds: z.array(z.string()).optional(),
   variantId: z.string().optional(),
   provenanceStatus: z.enum([
     "exact",
@@ -123,6 +124,7 @@ const sectionsSchema = z.array(sectionSchema).length(sectionIds.length);
 const snapshotSourceSchema = z.object({
   libraryItemId: z.string().min(1),
   evidenceIds: z.array(z.string()),
+  artifactIds: z.array(z.string()).optional(),
   variantId: z.string().optional(),
   canonicalRevisionId: z.string().min(1),
   canonicalTextAtSubmission: z.string(),

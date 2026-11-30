@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { mergeCareerLibraryItems } from "../lib/career-library/merge";
+import {
+  mergeCareerLibraryItems,
+  mergeCareerLibraryStore,
+} from "../lib/career-library/merge";
 import { reconcileCareerLibraryItems } from "../lib/career-library/merge";
 import type { CareerLibraryItem } from "../lib/resume/model";
 
@@ -61,6 +64,7 @@ describe("Career Library import merging", () => {
       added: 1,
       skipped: 1,
     });
+
     expect(result.items[0]?.canonicalText).toBe("Original canonical fact");
   });
 
@@ -72,5 +76,84 @@ describe("Career Library import merging", () => {
     expect(result.added).toBe(1);
     expect(result.skipped).toBe(1);
     expect(result.items[0]?.canonicalText).toBe("First");
+  });
+});
+
+describe("Evidence and Artifact Reference imports", () => {
+  it("adds artifacts by stable ID and protects conflicting current records", () => {
+    const currentArtifact = {
+      schemaVersion: 1 as const,
+      id: "artifact-1",
+      kind: "document" as const,
+      label: "Current label",
+      careerLibraryItemIds: ["claim-1"],
+      evidenceIds: [],
+      createdAt: "2026-01-02T03:04:05.000Z",
+      updatedAt: "2026-01-02T03:04:05.000Z",
+    };
+    const incomingArtifact = { ...currentArtifact, label: "Imported conflict" };
+    const addedArtifact = {
+      ...currentArtifact,
+      id: "artifact-2",
+      label: "Imported artifact",
+    };
+    const store = (artifactReferences: typeof currentArtifact[]) => ({
+      version: 3 as const,
+      items: [],
+      evidenceRecords: [],
+      artifactReferences,
+    });
+
+    const result = mergeCareerLibraryStore(
+      store([currentArtifact]),
+      store([incomingArtifact, addedArtifact]),
+    );
+
+    expect(result.artifactAdded).toBe(1);
+    expect(result.artifactConflicts).toBe(1);
+    expect(result.store.artifactReferences).toEqual([
+      currentArtifact,
+      addedArtifact,
+    ]);
+  });
+
+  it("keeps approved wording immutable and turns imported edits into proposals", () => {
+    const approvedAt = "2026-02-01T00:00:00.000Z";
+    const current = {
+      ...item("variant-owner", "Canonical"),
+      variants: [{
+        id: "approved-variant",
+        text: "Approved wording",
+        status: "approved" as const,
+        evidenceIds: ["evidence-1"],
+        approvedAt,
+        approvedBy: "local-user",
+        createdAt: approvedAt,
+      }],
+    };
+    const imported = {
+      ...current,
+      variants: [{
+        ...current.variants[0]!,
+        text: "Edited approved wording",
+        evidenceIds: ["evidence-2"],
+      }],
+    };
+    const result = reconcileCareerLibraryItems(
+      [current],
+      [imported],
+      "2026-03-01T00:00:00.000Z",
+    );
+    const variants = result.items[0]?.variants ?? [];
+
+    expect(variants).toContainEqual(current.variants[0]);
+    expect(variants).toContainEqual(expect.objectContaining({
+      text: "Edited approved wording",
+      status: "proposed",
+      evidenceIds: ["evidence-2"],
+      approvedAt: undefined,
+      approvedBy: undefined,
+      createdAt: "2026-03-01T00:00:00.000Z",
+    }));
   });
 });
