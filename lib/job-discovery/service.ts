@@ -1,7 +1,7 @@
 import { GreenhouseAdapter } from "./greenhouse";
 import { LeverAdapter } from "./lever";
 import { JsonJobRepository } from "./repository";
-import type { ConfiguredJobSource, NormalizedJob } from "./model";
+import type { ConfiguredJobSource, NormalizedJob, VerificationObservation } from "./model";
 
 export class JobDiscoveryService {
   private running = false;
@@ -41,5 +41,14 @@ export class JobDiscoveryService {
     } finally {
       this.running = false;
     }
+  }
+
+  async recordVerification(
+    jobId: string,
+    observation: VerificationObservation,
+    checkedUrl: string,
+    userNotes?: string,
+  ): Promise<NormalizedJob> {
+    return this.repository.appendVerificationEvent(jobId, observation, checkedUrl, userNotes);
   }
 }

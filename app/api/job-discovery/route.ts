@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getDefaultCareerProfileId } from "@/config/career-profile";
 import { loadSearchStrategy } from "@/lib/search-intelligence/service";
 import { matchJob } from "@/lib/job-discovery/matching";
-import { JobStatusSchema } from "@/lib/job-discovery/model";
+import { JobStatusSchema, NormalizedJobSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
 import { loadConfiguredSources } from "@/lib/job-discovery/sources";
 
@@ -50,6 +50,13 @@ const statusRequestSchema = z.object({
   status: JobStatusSchema.exclude(["possibly-closed"]),
 });
 
+const recordVerificationSchema = z.object({
+  jobId: z.string().min(1),
+  observation: VerificationObservationSchema,
+  checkedUrl: z.string().url(),
+  userNotes: z.string().optional(),
+});
+
 export async function PATCH(request: Request) {
   if (process.env.NODE_ENV !== "development") return unavailable();
   let value: unknown;
@@ -70,4 +77,34 @@ export async function PATCH(request: Request) {
   }
   await discoveryRuntime.repository.setStatus(result.data.id, result.data.status);
   return GET();
+}
+
+export async function PUT(request: Request) {
+  if (process.env.NODE_ENV !== "development") return unavailable();
+  let value: unknown;
+  try {
+    value = await request.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+    }
+    throw error;
+  }
+  const result = recordVerificationSchema.safeParse(value);
+  if (!result.success) {
+    const errors = result.error.errors.map((e) => `${e.path.join(".")}: ${e.message}`).join("; ");
+    return NextResponse.json({ error: errors || "Invalid verification request." }, { status: 400 });
+  }
+  try {
+    const updated = await discoveryRuntime.service.recordVerification(
+      result.data.jobId,
+      result.data.observation,
+      result.data.checkedUrl,
+      result.data.userNotes,
+    );
+    return NextResponse.json(NormalizedJobSchema.parse(updated));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to record verification.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
 }
