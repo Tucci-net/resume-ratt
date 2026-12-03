@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { ConfiguredJobSourceSchema, NormalizedJobSchema } from "@/lib/job-discovery/model";
-import type { JobStatus } from "@/lib/job-discovery/model";
+import type { JobStatus, VerificationObservation, NormalizedJob } from "@/lib/job-discovery/model";
+import { RecordVerificationModal } from "./record-verification-modal";
+import { VerificationStatus } from "./verification-status";
 
 const responseSchema = z.object({
   sources: z.array(ConfiguredJobSourceSchema),
@@ -33,6 +35,7 @@ export function JobDiscoveryInbox() {
   const [tab, setTab] = useState<Tab>("new");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [verificationModal, setVerificationModal] = useState<NormalizedJob | null>(null);
 
   const request = useCallback(async (method: "GET" | "POST" | "PATCH", body?: object) => {
     setBusy(true);
@@ -75,6 +78,45 @@ export function JobDiscoveryInbox() {
     void request("PATCH", { id, status });
   }
 
+  async function handleRecordVerification(
+    observation: VerificationObservation,
+    checkedUrl: string,
+    userNotes?: string,
+  ) {
+    if (!verificationModal) return;
+    setError("");
+    try {
+      const response = await fetch("/api/job-discovery", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jobId: verificationModal.id,
+          observation,
+          checkedUrl,
+          userNotes,
+        }),
+        cache: "no-store",
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        const message = z.object({ error: z.string() }).safeParse(payload);
+        throw new Error(message.success ? message.data.error : `Request failed (${response.status}).`);
+      }
+      // Update the inbox with the updated job
+      const updatedJob = NormalizedJobSchema.parse(payload);
+      setInbox((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          jobs: prev.jobs.map((item) => (item.job.id === updatedJob.id ? { ...item, job: updatedJob } : item)),
+        };
+      });
+      setVerificationModal(null);
+    } catch (err) {
+      throw err instanceof Error ? err : new Error("Failed to record verification.");
+    }
+  }
+
   return <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
     <header className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200 pb-6 dark:border-neutral-800">
       <div>
@@ -110,13 +152,16 @@ export function JobDiscoveryInbox() {
         {match.dismissReason && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Suppressed: {match.dismissReason}</p>}
         {match.reasons.length > 0 && <div className="mt-3 text-sm"><p className="font-medium">Why surfaced</p><ul>{match.reasons.map((reason) => <li key={reason}>✓ {reason}</li>)}</ul></div>}
         {match.gaps.length > 0 && <div className="mt-3 text-sm text-neutral-600 dark:text-neutral-400"><p className="font-medium">Review</p><ul>{match.gaps.map((gap) => <li key={gap}>△ {gap}</li>)}</ul></div>}
+        <VerificationStatus job={job} />
         <div className="mt-4 flex flex-wrap gap-2">
           <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>
+          {job.status === "saved" && <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal(job)}>Record verification</button>}
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "saved")}>Save</button>}
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "dismissed")}>Dismiss</button>}
           {job.status === "dismissed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "new")}>Restore</button>}
         </div>
       </article>)}
     </div>
+    {verificationModal && <RecordVerificationModal job={verificationModal} isOpen={Boolean(verificationModal)} onClose={() => setVerificationModal(null)} onSubmit={handleRecordVerification} />}
   </main>;
 }

@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { JobStatusSchema, NormalizedJobSchema } from "./model";
-import type { ConfiguredJobSource, JobStatus, NormalizedJob } from "./model";
+import { JobStatusSchema, NormalizedJobSchema, JobVerificationEventSchema, VerificationObservationSchema } from "./model";
+import type { ConfiguredJobSource, JobStatus, NormalizedJob, JobVerificationEvent, VerificationObservation } from "./model";
 
 const sourceStateSchema = z.object({
   sourceId: z.string(),
@@ -25,6 +25,7 @@ export interface JobRepository {
   get(id: string): Promise<NormalizedJob | null>;
   list(): Promise<NormalizedJob[]>;
   setStatus(id: string, status: JobStatus): Promise<void>;
+  appendVerificationEvent(jobId: string, observation: VerificationObservation, checkedUrl: string, userNotes?: string): Promise<NormalizedJob>;
 }
 
 export class JsonJobRepository implements JobRepository {
@@ -65,6 +66,47 @@ export class JsonJobRepository implements JobRepository {
     });
   }
 
+  async appendVerificationEvent(
+    jobId: string,
+    observation: VerificationObservation,
+    checkedUrl: string,
+    userNotes?: string,
+  ): Promise<NormalizedJob> {
+    VerificationObservationSchema.parse(observation);
+    const urlValidated = z.string().url().refine(
+      (value) => {
+        const protocol = new URL(value).protocol;
+        return protocol === "http:" || protocol === "https:";
+      },
+      "URL must use HTTP or HTTPS.",
+    ).parse(checkedUrl);
+
+    let resultJob: NormalizedJob | undefined;
+    await this.update((store) => {
+      const job = store.jobs.find((item) => item.id === jobId);
+      if (!job) throw new Error(`Job "${jobId}" not found.`);
+
+      const event: JobVerificationEvent = {
+        id: randomUUID(),
+        jobId,
+        recordedAt: new Date().toISOString(),
+        observation,
+        checkedUrl: urlValidated,
+        userNotes: userNotes?.trim() || undefined,
+      };
+
+      JobVerificationEventSchema.parse(event);
+
+      if (!job.verificationHistory) {
+        job.verificationHistory = [];
+      }
+      job.verificationHistory.push(event);
+      resultJob = job;
+    });
+
+    return resultJob!;
+  }
+
   async successfulRefresh(
     source: ConfiguredJobSource,
     incoming: NormalizedJob[],
@@ -91,6 +133,7 @@ export class JsonJobRepository implements JobRepository {
             status: existing.status === "possibly-closed"
               ? existing.statusBeforeClosure ?? "new"
               : existing.status,
+            verificationHistory: existing.verificationHistory,
           };
         } else {
           store.jobs.push({ ...job, lastSeenAt: timestamp });

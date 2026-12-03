@@ -7,6 +7,7 @@ import { LeverAdapter } from "../lib/job-discovery/lever";
 import { JsonJobRepository } from "../lib/job-discovery/repository";
 import { JobDiscoveryService } from "../lib/job-discovery/service";
 import { matchJob } from "../lib/job-discovery/matching";
+import { deriveVerificationDisplayState } from "../lib/job-discovery/verification";
 import { SearchProfileSchema } from "../lib/search-intelligence/model";
 import type { ConfiguredJobSource, NormalizedJob } from "../lib/job-discovery/model";
 
@@ -149,4 +150,168 @@ describe("job discovery", () => {
       expect(normalized[0]?.providerId).toBe("lever");
     }, 45000,
   );
+
+  describe("job verification", () => {
+    it("records verification event and derives display state", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      const verified = await repo.appendVerificationEvent(
+        job.id,
+        "ACTIVE_APPLICATION_PATH",
+        "https://example.com/jobs/1/apply",
+        "Found active posting on careers site",
+      );
+
+      expect(verified.verificationHistory).toHaveLength(1);
+      expect(verified.verificationHistory![0]!.observation).toBe("ACTIVE_APPLICATION_PATH");
+      expect(verified.verificationHistory![0]!.userNotes).toBe("Found active posting on careers site");
+
+      const display = deriveVerificationDisplayState(verified);
+      expect(display.displayState).toBe("MANUALLY_VERIFIED_OPEN");
+      expect(display.checkedDate).toBeDefined();
+      expect(display.checkedUrl).toBe("https://example.com/jobs/1/apply");
+    });
+
+    it("preserves append-only history with open->closed->open transitions", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      const v1 = await repo.appendVerificationEvent(job.id, "ACTIVE_APPLICATION_PATH", "https://example.com/jobs/1");
+      expect(v1.verificationHistory).toHaveLength(1);
+      expect(v1.verificationHistory![0]!.observation).toBe("ACTIVE_APPLICATION_PATH");
+
+      const v2 = await repo.appendVerificationEvent(job.id, "EXPLICITLY_CLOSED", "https://example.com/jobs/1");
+      expect(v2.verificationHistory).toHaveLength(2);
+      expect(deriveVerificationDisplayState(v2).displayState).toBe("MANUALLY_VERIFIED_CLOSED");
+
+      const v3 = await repo.appendVerificationEvent(job.id, "ACTIVE_APPLICATION_PATH", "https://example.com/jobs/1");
+      expect(v3.verificationHistory).toHaveLength(3);
+      expect(deriveVerificationDisplayState(v3).displayState).toBe("MANUALLY_VERIFIED_OPEN");
+    });
+
+    it("distinguishes unavailable/not-found from closed", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      const unavailable = await repo.appendVerificationEvent(
+        job.id,
+        "UNAVAILABLE_OR_NOT_FOUND",
+        "https://example.com/jobs/not-found",
+      );
+      expect(deriveVerificationDisplayState(unavailable).displayState).toBe("COULD_NOT_VERIFY");
+
+      const ambiguous = await repo.appendVerificationEvent(
+        job.id,
+        "AMBIGUOUS",
+        "https://example.com/jobs/ambiguous",
+      );
+      expect(deriveVerificationDisplayState(ambiguous).displayState).toBe("COULD_NOT_VERIFY");
+    });
+
+    it("requires valid http(s) URL for active and closed observations", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      await expect(
+        repo.appendVerificationEvent(job.id, "ACTIVE_APPLICATION_PATH", "ftp://example.com/jobs/1"),
+      ).rejects.toThrow();
+
+      await expect(
+        repo.appendVerificationEvent(job.id, "EXPLICITLY_CLOSED", "javascript:void(0)"),
+      ).rejects.toThrow();
+    });
+
+    it("allows http(s) URLs for unavailable and ambiguous observations", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      const v1 = await repo.appendVerificationEvent(
+        job.id,
+        "UNAVAILABLE_OR_NOT_FOUND",
+        "https://example.com/jobs/1",
+      );
+      expect(v1.verificationHistory).toHaveLength(1);
+
+      const v2 = await repo.appendVerificationEvent(job.id, "AMBIGUOUS", "http://example.com/jobs/2");
+      expect(v2.verificationHistory).toHaveLength(2);
+    });
+
+    it("jobs without verificationHistory still load and display as NOT_VERIFIED", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      const retrieved = await repo.get(job.id);
+      expect(retrieved!.verificationHistory).toBeUndefined();
+      expect(deriveVerificationDisplayState(retrieved!).displayState).toBe("NOT_VERIFIED");
+    });
+
+    it("persists verification history through reload", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      await repo.appendVerificationEvent(
+        job.id,
+        "ACTIVE_APPLICATION_PATH",
+        "https://example.com/careers/apply",
+        "Posting is live",
+      );
+
+      const reloaded = await repo.get(job.id);
+      expect(reloaded!.verificationHistory).toHaveLength(1);
+      expect(reloaded!.verificationHistory![0]!.observation).toBe("ACTIVE_APPLICATION_PATH");
+      expect(reloaded!.verificationHistory![0]!.userNotes).toBe("Posting is live");
+    });
+
+    it("provider refresh does not modify manual verification state", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      const verified = await repo.appendVerificationEvent(
+        job.id,
+        "EXPLICITLY_CLOSED",
+        "https://example.com/jobs/1",
+      );
+      expect(verified.verificationHistory).toHaveLength(1);
+
+      // Simulate a provider refresh that sees the job again
+      await repo.successfulRefresh(source, [job], "2026-01-10T00:00:00.000Z");
+
+      const after = await repo.get(job.id);
+      expect(after!.verificationHistory).toHaveLength(1);
+      expect(after!.verificationHistory![0]!.observation).toBe("EXPLICITLY_CLOSED");
+    });
+
+    it("derives latest event as display state", async () => {
+      const repo = await repository();
+      await repo.upsert(job);
+
+      await repo.appendVerificationEvent(job.id, "ACTIVE_APPLICATION_PATH", "https://example.com/1");
+      await repo.appendVerificationEvent(job.id, "UNAVAILABLE_OR_NOT_FOUND", "https://example.com/2");
+      const final = await repo.get(job.id);
+
+      const display = deriveVerificationDisplayState(final!);
+      expect(display.displayState).toBe("COULD_NOT_VERIFY");
+      expect(display.checkedUrl).toBe("https://example.com/2");
+    });
+
+    it("handles malformed persisted verification data gracefully", async () => {
+      const repo = await repository();
+      const badJob: NormalizedJob = {
+        ...job,
+        verificationHistory: [
+          {
+            id: "not-a-uuid",
+            jobId: job.id,
+            recordedAt: "2026-01-01T00:00:00Z",
+            observation: "ACTIVE_APPLICATION_PATH",
+            checkedUrl: "https://example.com/jobs/1",
+          },
+        ] as any,
+      };
+
+      // Attempting to upsert invalid verification history should fail validation
+      await expect(repo.upsert(badJob)).rejects.toThrow();
+    });
+  });
 });
