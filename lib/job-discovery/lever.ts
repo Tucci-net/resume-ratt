@@ -7,7 +7,10 @@ import { jobDescriptionText } from "./text";
 const leverJobSchema = z.object({
   id: z.string().trim().min(1),
   text: z.string().trim().min(1),
-  categories: z.object({ location: z.string().nullable().optional() }).optional(),
+  categories: z.object({
+    location: z.string().nullable().optional(),
+    commitment: z.string().nullable().optional(),
+  }).optional(),
   descriptionPlain: z.string().nullable().optional(),
   additionalPlain: z.string().nullable().optional(),
   lists: z.array(z.object({
@@ -89,6 +92,7 @@ export class LeverAdapter implements JobSourceAdapter<LeverJob> {
       companyName: valid.companyName,
       title: job.text,
       location: job.categories?.location || undefined,
+      employment_type: job.categories?.commitment?.trim() || undefined,
       description: description || undefined,
       providerId: this.providerId,
       sourceId: valid.id,

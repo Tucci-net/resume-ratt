@@ -1,8 +1,15 @@
 import type { SearchProfile } from "../search-intelligence/model";
 import type { NormalizedJob } from "./model";
+import { deriveVerificationDisplayState } from "./verification";
 
 export type JobMatch = {
   classification: "STRONG" | "REVIEW" | "STRETCH" | "SKIP";
+  technical_fit: "STRONG" | "REVIEW" | "STRETCH";
+  seniority_fit: string;
+  location_fit: "PREFERRED" | "NEARBY" | "REMOTE_REVIEW" | "NONLOCAL_REVIEW" | "UNKNOWN";
+  compensation_fit: string;
+  employment_type: string | null;
+  verified_open: ReturnType<typeof deriveVerificationDisplayState>["displayState"];
   reasons: string[];
   gaps: string[];
   dismissReason?: string;
@@ -17,40 +24,54 @@ export function hasPhrase(text: string, phrase: string): boolean {
   return target.length > 0 && ` ${normalized(text)} `.includes(` ${target} `);
 }
 
+export function locationFit(job: NormalizedJob, profile: SearchProfile): JobMatch["location_fit"] {
+  const location = job.location?.trim();
+  if (!location) return "UNKNOWN";
+  const isPortlandProfile = profile.locationRules.preferredLocations.some((item) =>
+    normalized(item.city) === "portland" && ["oregon", "or"].includes(normalized(item.region)),
+  );
+  // Only classify a single, recognizable city/state; multi-location postings need review.
+  const cityState = /^([^,;/]+),\s*([a-zA-Z ]+)(?:,\s*(?:US|USA|United States))?$/i.exec(location);
+  if (cityState) {
+    const city = normalized(cityState[1]!);
+    const region = normalized(cityState[2]!);
+    if (profile.locationRules.preferredLocations.some((item) =>
+      city === normalized(item.city) &&
+      (region === normalized(item.region) ||
+        (normalized(item.region) === "oregon" && region === "or")),
+    )) return "PREFERRED";
+    if (isPortlandProfile && (
+      (["hillsboro", "beaverton", "gresham", "tigard", "lake oswego", "tualatin", "milwaukie", "oregon city", "west linn"].includes(city) && ["or", "oregon"].includes(region)) ||
+      (["vancouver", "camas", "washougal"].includes(city) && ["wa", "washington"].includes(region))
+    )) return "NEARBY";
+    if (!hasPhrase(location, "remote") && profile.locationRules.willingToRelocate === false) {
+      return "NONLOCAL_REVIEW";
+    }
+  }
+  if (hasPhrase(location, "remote")) return "REMOTE_REVIEW";
+  return "UNKNOWN";
+}
+
 export function matchJob(job: NormalizedJob, profile: SearchProfile): JobMatch {
   const reasons: string[] = [];
   const gaps: string[] = [];
-  const reject = (reason: string): JobMatch => ({
-    classification: "SKIP", reasons, gaps, dismissReason: reason,
-  });
-  if (profile.rejectedTitles.some((term) => normalized(term.value) === normalized(job.title))) {
-    return reject("Excluded title");
-  }
   const text = `${job.title} ${job.description ?? ""}`;
   const negative = profile.negativeKeywords.find((term) => hasPhrase(text, term));
-  if (negative) return reject(`Excluded keyword: ${negative}`);
-  if (job.industryId && profile.excludedIndustries.includes(job.industryId)) {
-    return reject(`Excluded industry: ${job.industryId}`);
-  }
-  if (job.location && profile.locationRules.excludedLocations.some((location) => {
+  const excludedLocation = job.location && profile.locationRules.excludedLocations.some((location) => {
     const components = [location.city, location.region, location.countryCode]
       .filter((value): value is string => Boolean(value));
     return components.length > 0 && components.every((value) => hasPhrase(job.location ?? "", value));
-  })) return reject(`Excluded location: ${job.location}`);
+  });
 
   const seniority = (["intern", "junior", "senior", "staff", "principal", "lead"] as const)
     .find((level) => hasPhrase(job.title, level));
-  if (seniority && profile.seniorityPreferences.length && !profile.seniorityPreferences.includes(seniority)) {
-    return reject(`Seniority excluded: ${seniority}`);
-  }
+  const seniorityConflict = Boolean(seniority && profile.seniorityPreferences.length && !profile.seniorityPreferences.includes(seniority));
   const salary = job.compensation;
   const desired = profile.compensationRules;
-  if (salary?.maximum !== undefined && desired.minimumAnnual !== undefined &&
+  const salaryComparable = salary?.maximum !== undefined && desired.minimumAnnual !== undefined &&
       salary.currency.toUpperCase() === desired.currency &&
-      ["year", "yearly", "annual", "annually"].includes(salary.interval.toLowerCase()) &&
-      salary.maximum < desired.minimumAnnual) {
-    return reject("Compensation below minimum");
-  }
+      ["year", "yearly", "annual", "annually"].includes(salary.interval.toLowerCase());
+  const salaryConflict = salaryComparable && salary.maximum! < desired.minimumAnnual!;
 
   const titles = [...profile.seedTitles, ...profile.approvedTitles];
   const title = titles.find((term) =>
@@ -75,11 +96,36 @@ export function matchJob(job: NormalizedJob, profile: SearchProfile): JobMatch {
   if (!job.description) gaps.push("Description not provided.");
   if (!title && !family) gaps.push("No approved title or role-family match found.");
   const skillCount = reasons.filter((reason) => reason.startsWith("Skill mentioned:")).length;
+  const technicalFit = (title || family) && skillCount > 0
+    ? "STRONG" : title || family || skillCount > 0 ? "REVIEW" : "STRETCH";
+  const dismissReason = profile.rejectedTitles.some((term) => normalized(term.value) === normalized(job.title))
+    ? "Excluded title"
+    : negative ? `Excluded keyword: ${negative}`
+    : job.industryId && profile.excludedIndustries.includes(job.industryId) ? `Excluded industry: ${job.industryId}`
+    : excludedLocation ? `Excluded location: ${job.location}`
+    : seniorityConflict ? `Seniority excluded: ${seniority}`
+    : salaryConflict ? "Compensation below minimum"
+    : undefined;
   return {
-    classification: (title || family) && skillCount > 0
-      ? "STRONG"
-      : title || family || skillCount > 0 ? "REVIEW" : "STRETCH",
+    classification: dismissReason ? "SKIP" : technicalFit,
+    technical_fit: technicalFit,
+    seniority_fit: seniorityConflict ? `Excluded: ${seniority}` : seniority ? `Title indicates ${seniority}; review` : "Unknown",
+    location_fit: locationFit(job, profile),
+    compensation_fit: salaryConflict ? "Below minimum" : salaryComparable ? "Range reaches minimum; review" : "Unknown",
+    employment_type: job.employment_type ?? null,
+    verified_open: deriveVerificationDisplayState(job).displayState,
     reasons,
     gaps,
+    dismissReason,
   };
+}
+
+export function compareJobsForReview(a: { job: NormalizedJob; match: JobMatch }, b: { job: NormalizedJob; match: JobMatch }): number {
+  const locationOrder = { PREFERRED: 0, NEARBY: 1, REMOTE_REVIEW: 2, UNKNOWN: 2, NONLOCAL_REVIEW: 3 };
+  const pullOrder = (pull: number | undefined) => pull === undefined ? 3 : pull <= 2 ? 6 - pull : 5 - pull;
+  const technicalOrder = { STRONG: 0, REVIEW: 1, STRETCH: 2 };
+  return Number(a.match.location_fit === "NONLOCAL_REVIEW") - Number(b.match.location_fit === "NONLOCAL_REVIEW") ||
+    pullOrder(a.job.pull) - pullOrder(b.job.pull) ||
+    locationOrder[a.match.location_fit] - locationOrder[b.match.location_fit] ||
+    technicalOrder[a.match.technical_fit] - technicalOrder[b.match.technical_fit];
 }

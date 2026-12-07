@@ -32,6 +32,8 @@ export const JobStatusSchema = z.enum([
   "possibly-closed",
 ]);
 
+export const PullSchema = z.number().int().min(0).max(5);
+
 export const VerificationObservationSchema = z.enum([
   "ACTIVE_APPLICATION_PATH",
   "EXPLICITLY_CLOSED",
@@ -54,6 +56,9 @@ export const NormalizedJobSchema = z.object({
   title: z.string().trim().min(1),
   location: z.string().optional(),
   description: z.string().optional(),
+  employment_type: z.string().trim().min(1).optional(),
+  pull: PullSchema.optional(),
+  pull_reason: z.string().trim().min(1).optional(),
   providerId: ConfiguredJobSourceSchema.shape.providerId,
   sourceId: id,
   sourceJobId: z.string().min(1),

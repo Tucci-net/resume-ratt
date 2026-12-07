@@ -6,7 +6,8 @@ import { GreenhouseAdapter } from "../lib/job-discovery/greenhouse";
 import { LeverAdapter } from "../lib/job-discovery/lever";
 import { JsonJobRepository } from "../lib/job-discovery/repository";
 import { JobDiscoveryService } from "../lib/job-discovery/service";
-import { matchJob } from "../lib/job-discovery/matching";
+import { compareJobsForReview, matchJob } from "../lib/job-discovery/matching";
+import { NormalizedJobSchema } from "../lib/job-discovery/model";
 import { deriveVerificationDisplayState } from "../lib/job-discovery/verification";
 import { SearchProfileSchema } from "../lib/search-intelligence/model";
 import type { ConfiguredJobSource, NormalizedJob } from "../lib/job-discovery/model";
@@ -47,7 +48,7 @@ describe("job discovery", () => {
       const skip = Number(url.searchParams.get("skip"));
       return Response.json(skip === 0
         ? Array.from({ length: 100 }, (_, index) => ({
-            id: `job-${index}`, text: "Accountant", categories: { location: "Remote" },
+            id: `job-${index}`, text: "Accountant", categories: { location: "Remote", commitment: "Full-time" },
             descriptionPlain: "Budget work", hostedUrl: `https://example.com/${index}`,
             applyUrl: `https://example.com/${index}/apply`,
           }))
@@ -57,7 +58,7 @@ describe("job discovery", () => {
     expect(calls).toEqual(["0", "100"]);
     expect(adapter.normalizeJob(raw[0]!, leverSource)).toMatchObject({
       id: "lever-source:job-0", providerId: "lever",
-      title: "Accountant", description: "Budget work", status: "new",
+      title: "Accountant", description: "Budget work", employment_type: "Full-time", status: "new",
     });
   });
 
@@ -72,6 +73,23 @@ describe("job discovery", () => {
     expect(await repo.get(job.id)).toMatchObject({ status: "possibly-closed", statusBeforeClosure: "saved", lastSeenAt: later });
     await repo.successfulRefresh(source, [job], "2026-01-05T00:00:00.000Z");
     expect(await repo.get(job.id)).toMatchObject({ status: "saved", discoveredAt: timestamp });
+  });
+
+  it("persists user Pull, validates it, and ignores provider-supplied Pull on refresh", async () => {
+    const repo = await repository();
+    await repo.successfulRefresh(source, [{ ...job, pull: 5, pull_reason: "provider claim" }], timestamp);
+    expect((await repo.get(job.id))?.pull).toBeUndefined();
+    await repo.setPull(job.id, 0, " Paycheck only ");
+    await repo.successfulRefresh(source, [{ ...job, pull: 5, pull_reason: "provider claim" }], timestamp);
+    expect(await repo.get(job.id)).toMatchObject({ pull: 0, pull_reason: "Paycheck only" });
+    await expect(repo.setPull(job.id, 5.5, null)).rejects.toThrow();
+    await expect(repo.setPull(job.id, -1, null)).rejects.toThrow();
+    await expect(repo.setPull(job.id, 6, null)).rejects.toThrow();
+    expect(NormalizedJobSchema.safeParse({ ...job, pull: "5" }).success).toBe(false);
+    await repo.setPull(job.id, 5, "Love the product");
+    expect(await repo.get(job.id)).toMatchObject({ pull: 5, pull_reason: "Love the product" });
+    await repo.setPull(job.id, null, null);
+    expect(await repo.get(job.id)).not.toHaveProperty("pull");
   });
 
   it("does not close jobs on failed or invalid refreshes, including partially failed Lever pagination", async () => {
@@ -137,6 +155,29 @@ describe("job discovery", () => {
     expect(matchJob({ ...job, title: "Junior Accountant" }, profile).classification).toBe("SKIP");
     expect(matchJob({ ...job, compensation: { currency: "USD", interval: "yearly", maximum: 90000 } }, profile).classification).toBe("SKIP");
     expect(matchJob({ ...job, compensation: { currency: "EUR", interval: "yearly", maximum: 90000 } }, profile).classification).not.toBe("SKIP");
+    const localProfile = { ...profile, locationRules: { ...profile.locationRules, willingToRelocate: false } };
+    expect(matchJob(job, localProfile).location_fit).toBe("PREFERRED");
+    expect(matchJob({ ...job, location: "Hillsboro, OR" }, localProfile).location_fit).toBe("NEARBY");
+    expect(matchJob({ ...job, location: "Vancouver, WA" }, localProfile).location_fit).toBe("NEARBY");
+    expect(matchJob({ ...job, location: "Madison, WI" }, localProfile).location_fit).toBe("NONLOCAL_REVIEW");
+    expect(matchJob({ ...job, location: "Remote - US" }, localProfile).location_fit).toBe("REMOTE_REVIEW");
+    expect(matchJob({ ...job, location: "Portland, OR; Madison, WI" }, localProfile).location_fit).toBe("UNKNOWN");
+    const strong = { ...job, pull: 0 };
+    const stretch = { ...job, title: "Researcher", description: "", pull: 5 };
+    const nonlocal = { ...stretch, location: "Madison, WI" };
+    const results = [strong, nonlocal, stretch].map((item) => ({ job: item, match: matchJob(item, localProfile) })).sort(compareJobsForReview);
+    expect(results.map((item) => item.job)).toEqual([stretch, strong, nonlocal]);
+    expect(results[0]!.match.technical_fit).toBe("STRETCH");
+    expect(results[1]!.match.technical_fit).toBe("STRONG");
+    const ratings = [0, 1, 2, undefined, 3, 4, 5].map((pull) => {
+      const item = { ...job, pull };
+      return { job: item, match: matchJob(item, localProfile) };
+    }).sort(compareJobsForReview);
+    expect(ratings.map((item) => item.job.pull)).toEqual([5, 4, 3, undefined, 2, 1, 0]);
+    expect(matchJob({ ...job, employment_type: "Full-time" }, localProfile)).toMatchObject({
+      employment_type: "Full-time", verified_open: "NOT_VERIFIED",
+      seniority_fit: "Unknown", compensation_fit: "Unknown",
+    });
   });
 
   it.skipIf(process.env.RESUME_RATT_LIVE_LEVER !== "true")(

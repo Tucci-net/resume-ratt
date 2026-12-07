@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { JobStatusSchema, NormalizedJobSchema, JobVerificationEventSchema, VerificationObservationSchema } from "./model";
+import { JobStatusSchema, NormalizedJobSchema, JobVerificationEventSchema, VerificationObservationSchema, PullSchema } from "./model";
 import type { ConfiguredJobSource, JobStatus, NormalizedJob, JobVerificationEvent, VerificationObservation } from "./model";
 
 const sourceStateSchema = z.object({
@@ -25,6 +25,7 @@ export interface JobRepository {
   get(id: string): Promise<NormalizedJob | null>;
   list(): Promise<NormalizedJob[]>;
   setStatus(id: string, status: JobStatus): Promise<void>;
+  setPull(id: string, pull: number | null, reason: string | null): Promise<void>;
   appendVerificationEvent(jobId: string, observation: VerificationObservation, checkedUrl: string, userNotes?: string): Promise<NormalizedJob>;
 }
 
@@ -63,6 +64,17 @@ export class JsonJobRepository implements JobRepository {
       if (!job) throw new Error(`Job "${id}" not found.`);
       job.status = status;
       delete job.statusBeforeClosure;
+    });
+  }
+
+  async setPull(id: string, pull: number | null, reason: string | null): Promise<void> {
+    const validPull = PullSchema.nullable().parse(pull);
+    const validReason = z.string().trim().max(2000).nullable().parse(reason);
+    await this.update((store) => {
+      const job = store.jobs.find((item) => item.id === id);
+      if (!job) throw new Error(`Job "${id}" not found.`);
+      job.pull = validPull ?? undefined;
+      job.pull_reason = validReason || undefined;
     });
   }
 
@@ -125,18 +137,23 @@ export class JsonJobRepository implements JobRepository {
       for (const job of jobs) {
         const index = store.jobs.findIndex((item) => item.id === job.id);
         const existing = store.jobs[index];
+        const providerJob = { ...job };
+        delete providerJob.pull;
+        delete providerJob.pull_reason;
         if (existing) {
           store.jobs[index] = {
-            ...job,
+            ...providerJob,
             discoveredAt: existing.discoveredAt,
             lastSeenAt: timestamp,
             status: existing.status === "possibly-closed"
               ? existing.statusBeforeClosure ?? "new"
               : existing.status,
             verificationHistory: existing.verificationHistory,
+            pull: existing.pull,
+            pull_reason: existing.pull_reason,
           };
         } else {
-          store.jobs.push({ ...job, lastSeenAt: timestamp });
+          store.jobs.push({ ...providerJob, lastSeenAt: timestamp });
         }
       }
       for (const job of store.jobs) {
