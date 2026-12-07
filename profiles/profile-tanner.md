@@ -20,6 +20,7 @@ locations:
     postalCode: "97212"
   additionalLocations: []
   workModes: []
+  willingToRelocate: false
 skills:
   primary:
     - TypeScript

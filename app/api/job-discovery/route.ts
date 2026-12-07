@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDefaultCareerProfileId } from "@/config/career-profile";
 import { loadSearchStrategy } from "@/lib/search-intelligence/service";
-import { matchJob } from "@/lib/job-discovery/matching";
-import { JobStatusSchema, NormalizedJobSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
+import { compareJobsForReview, matchJob } from "@/lib/job-discovery/matching";
+import { JobStatusSchema, NormalizedJobSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
 import { loadConfiguredSources } from "@/lib/job-discovery/sources";
 
@@ -27,7 +27,7 @@ export async function GET() {
   return NextResponse.json({
     sources,
     states,
-    jobs: jobs.map((job) => ({ job, match: matchJob(job, strategy.searchProfile) })),
+    jobs: jobs.map((job) => ({ job, match: matchJob(job, strategy.searchProfile) })).sort(compareJobsForReview),
   });
 }
 
@@ -45,10 +45,14 @@ export async function POST() {
   return GET();
 }
 
-const statusRequestSchema = z.object({
-  id: z.string().min(1),
-  status: JobStatusSchema.exclude(["possibly-closed"]),
-});
+const updateRequestSchema = z.union([
+  z.object({ id: z.string().min(1), status: JobStatusSchema.exclude(["possibly-closed"]) }).strict(),
+  z.object({
+    id: z.string().min(1),
+    pull: PullSchema.nullable(),
+    pull_reason: z.string().trim().max(2000).nullable(),
+  }).strict(),
+]);
 
 const recordVerificationSchema = z.object({
   jobId: z.string().min(1),
@@ -68,14 +72,18 @@ export async function PATCH(request: Request) {
     }
     throw error;
   }
-  const result = statusRequestSchema.safeParse(value);
+  const result = updateRequestSchema.safeParse(value);
   if (!result.success) {
-    return NextResponse.json({ error: "Invalid job status request." }, { status: 400 });
+    return NextResponse.json({ error: "Invalid job update request." }, { status: 400 });
   }
   if (!await discoveryRuntime.repository.get(result.data.id)) {
     return NextResponse.json({ error: "Job not found." }, { status: 404 });
   }
-  await discoveryRuntime.repository.setStatus(result.data.id, result.data.status);
+  if ("status" in result.data) {
+    await discoveryRuntime.repository.setStatus(result.data.id, result.data.status);
+  } else {
+    await discoveryRuntime.repository.setPull(result.data.id, result.data.pull, result.data.pull_reason);
+  }
   return GET();
 }
 
