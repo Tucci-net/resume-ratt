@@ -11,7 +11,7 @@ function normalizedText(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
 }
 
-function jobDetailUrl(value: string): string | undefined {
+export function jobDetailUrl(value: string): string | undefined {
   const url = new URL(value);
   const match = /\/(?:jobs?|positions?|openings?)\/([^/]+)\/?$/i.exec(url.pathname);
   const leverJob = /^(?:jobs|jobs\.eu)\.lever\.co$/i.test(url.hostname) &&

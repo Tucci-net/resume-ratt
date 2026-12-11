@@ -178,6 +178,10 @@ export class JsonJobRepository implements JobRepository {
         delete providerJob.requisitionEvidenceHistory;
         delete providerJob.legacyRequisitionIds;
         delete providerJob.urlHistory;
+        delete providerJob.appearanceTrackingSince;
+        delete providerJob.reappearanceHistory;
+        delete providerJob.appearanceCoverageGaps;
+        delete providerJob.missingSince;
         if (existing) {
           const previous = existing.requisitionEvidence;
           const next = providerJob.requisitionEvidence;
@@ -186,6 +190,13 @@ export class JsonJobRepository implements JobRepository {
           if (previous && !sameEvidence) history.push(previous);
           const legacy = [...existing.legacyRequisitionIds ?? []];
           const urls = [...existing.urlHistory ?? []];
+          const reappearances = [...existing.reappearanceHistory ?? []];
+          const gaps = (existing.appearanceCoverageGaps ?? []).map((gap) =>
+            gap.recoveredAt ? gap : { ...gap, recoveredAt: timestamp },
+          );
+          if (existing.status === "possibly-closed" || existing.missingSince) {
+            reappearances.push({ missingAt: existing.missingSince, reappearedAt: timestamp });
+          }
           if (existing.sourceUrl !== providerJob.sourceUrl || existing.applyUrl !== providerJob.applyUrl) {
             urls.push({ sourceUrl: existing.sourceUrl, applyUrl: existing.applyUrl, observedAt: existing.lastSeenAt });
           }
@@ -198,6 +209,9 @@ export class JsonJobRepository implements JobRepository {
             requisitionEvidenceHistory: history.length ? history : undefined,
             legacyRequisitionIds: legacy.length ? legacy : undefined,
             urlHistory: urls.length ? urls : undefined,
+            appearanceTrackingSince: existing.appearanceTrackingSince ?? timestamp,
+            reappearanceHistory: reappearances.length ? reappearances : undefined,
+            appearanceCoverageGaps: gaps.length ? gaps : undefined,
             discoveredAt: existing.discoveredAt,
             lastSeenAt: timestamp,
             status: existing.status === "possibly-closed"
@@ -208,13 +222,20 @@ export class JsonJobRepository implements JobRepository {
             pull_reason: existing.pull_reason,
           };
         } else {
-          store.jobs.push({ ...providerJob, lastSeenAt: timestamp });
+          store.jobs.push({ ...providerJob, lastSeenAt: timestamp, appearanceTrackingSince: timestamp });
         }
       }
       for (const job of store.jobs) {
-        if (job.sourceId === source.id && !ids.has(job.id) && job.status !== "possibly-closed") {
-          job.statusBeforeClosure = job.status;
-          job.status = "possibly-closed";
+        if (job.sourceId === source.id && !ids.has(job.id)) {
+          job.appearanceCoverageGaps = job.appearanceCoverageGaps?.map((gap) =>
+            gap.recoveredAt ? gap : { ...gap, recoveredAt: timestamp },
+          );
+          job.appearanceTrackingSince = job.appearanceTrackingSince ?? timestamp;
+          job.missingSince = job.missingSince ?? timestamp;
+          if (job.status !== "possibly-closed") {
+            job.statusBeforeClosure = job.status;
+            job.status = "possibly-closed";
+          }
         }
       }
       setSourceState(store.sources, {
@@ -233,6 +254,13 @@ export class JsonJobRepository implements JobRepository {
     await this.update((store) => {
       assertSameBoard(store.sources, source);
       const existing = store.sources.find((item) => item.sourceId === source.id);
+      for (const job of store.jobs) {
+        if (job.sourceId !== source.id || !job.appearanceTrackingSince) continue;
+        const gaps = job.appearanceCoverageGaps ?? [];
+        if (!gaps.some((gap) => !gap.recoveredAt)) {
+          job.appearanceCoverageGaps = [...gaps, { startedAt: timestamp }];
+        }
+      }
       setSourceState(store.sources, {
         sourceId: source.id,
         providerId: source.providerId,

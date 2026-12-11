@@ -122,6 +122,16 @@ export const NormalizedJobSchema = z.object({
   }).optional(),
   discoveredAt: z.string().datetime({ offset: true }),
   lastSeenAt: z.string().datetime({ offset: true }),
+  appearanceTrackingSince: z.string().datetime({ offset: true }).optional(),
+  reappearanceHistory: z.array(z.object({
+    missingAt: z.string().datetime({ offset: true }).optional(),
+    reappearedAt: z.string().datetime({ offset: true }),
+  })).optional(),
+  appearanceCoverageGaps: z.array(z.object({
+    startedAt: z.string().datetime({ offset: true }),
+    recoveredAt: z.string().datetime({ offset: true }).optional(),
+  })).optional(),
+  missingSince: z.string().datetime({ offset: true }).optional(),
   status: JobStatusSchema,
   statusBeforeClosure: JobStatusSchema.exclude(["possibly-closed"]).optional(),
   verificationHistory: z.array(JobVerificationEventSchema).optional(),

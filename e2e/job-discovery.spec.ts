@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { createResumeSnapshot } from "../lib/resume/lifecycle";
+import { createInitialResumeDraftStore, RESUME_DRAFT_STORAGE_KEY } from "../lib/resume/persistence";
 
 test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
   test.skip(process.env.RESUME_RATT_E2E_PRODUCTION === "true", "Discovery is development-only.");
@@ -6,6 +8,7 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
   let pull: number | null = null;
   let pullReason: string | null = null;
   let refreshed = false;
+  let applicationReview: { relation: "EXACT" | "PROBABLE"; reasons: string[]; applicationIds: string[]; visibility: "SUPPRESSED" | "NORMAL" } | undefined;
   await page.route("**/api/job-discovery", async (route) => {
     if (route.request().method() === "POST") refreshed = true;
     if (route.request().method() === "PATCH") {
@@ -42,6 +45,7 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
             reasons: ["Title matches: Accountant"], gaps: [],
           },
           }],
+          applicationReview,
         }] : [],
       },
     });
@@ -64,6 +68,16 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
   await page.getByRole("button", { name: "Dismiss", exact: true }).click();
   await page.getByRole("button", { name: "Dismissed", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Accountant" })).toBeVisible();
+  status = "new";
+  applicationReview = { relation: "EXACT", reasons: ["Recorded source identity"], applicationIds: [], visibility: "SUPPRESSED" };
+  await page.reload();
+  await expect(page.getByText("No jobs in this view.")).toBeVisible();
+  await page.getByLabel("Show previously applied opportunities").check();
+  await expect(page.getByRole("heading", { name: "Accountant" })).toBeVisible();
+  applicationReview = { relation: "PROBABLE", reasons: ["Identity needs review"], applicationIds: [], visibility: "NORMAL" };
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Accountant" })).toBeVisible();
+  await expect(page.getByText("Application history: PROBABLE")).toBeVisible();
 });
 
 test("persists discovery status through the real API and a failed refresh", async ({ page }) => {
@@ -121,4 +135,51 @@ test("persists discovery status through the real API and a failed refresh", asyn
     jobs: Array<{ job: { status: string } }>;
   };
   expect(persisted.jobs[0]?.job.status).toBe("saved");
+});
+
+test("records an application and explicitly links a browser-local resume snapshot", async ({ page }) => {
+  test.skip(process.env.RESUME_RATT_E2E_PRODUCTION === "true", "Application history is development-only.");
+  const store = createInitialResumeDraftStore();
+  store.snapshots = [createResumeSnapshot(store.drafts[0]!, [], "unrelated-free-text", "2026-01-01T00:00:00Z", "snapshot-e2e")];
+  await page.goto("/job-discovery");
+  await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+    key: RESUME_DRAFT_STORAGE_KEY, value: JSON.stringify(store),
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Saved", exact: true }).click();
+  await page.getByText("Record application attempt").click();
+  await page.getByLabel("Application event").selectOption("SUBMITTED");
+  await page.getByLabel("Résumé snapshot (optional)").selectOption("snapshot-e2e");
+  await page.getByRole("button", { name: "Record attempt" }).click();
+  await expect(page.getByText("Application history: EXACT", { exact: false })).toBeVisible();
+  await expect(page.getByText("Reappearance coverage unknown; review", { exact: false })).toBeVisible();
+
+  await page.getByRole("button", { name: "Applied", exact: true }).click();
+  await expect(page.getByText("available in this browser", { exact: false })).toBeVisible();
+  await page.getByText("Record application status").click();
+  await page.getByLabel("New event").selectOption("REJECTED");
+  await page.getByRole("button", { name: "Save event" }).click();
+  await expect(page.getByText("Status: REJECTED", { exact: false })).toBeVisible();
+  await page.getByText("Event history (2)").click();
+  await expect(page.getByText("Occurred: unknown", { exact: false }).first()).toBeVisible();
+  const rejection = page.locator("li").filter({ hasText: "STATUS_RECORDED · REJECTED" });
+  await rejection.getByText("Correct or retract event").click();
+  await rejection.getByLabel("Correction").selectOption("INTERVIEWING");
+  await rejection.getByLabel("Reason").fill("Correct the status");
+  await rejection.getByRole("button", { name: "Save correction" }).click();
+  await expect(page.getByText("Status: INTERVIEWING", { exact: false })).toBeVisible();
+  const correction = page.locator("li").filter({ hasText: "CORRECTION · INTERVIEWING" });
+  await correction.getByText("Correct or retract event").click();
+  await correction.getByLabel("Reason").fill("Retract the correction");
+  await correction.getByRole("button", { name: "Retract event" }).click();
+  await expect(page.getByText("Status: SUBMITTED", { exact: false })).toBeVisible();
+  await page.evaluate((key) => localStorage.removeItem(key), RESUME_DRAFT_STORAGE_KEY);
+  await page.reload();
+  await page.getByRole("button", { name: "Applied", exact: true }).click();
+  await expect(page.getByText("unresolved in this browser", { exact: false })).toBeVisible();
+  const response = await page.request.get("/api/applications");
+  expect(response.ok()).toBe(true);
+  const history = await response.json() as { profileId: string; applications: Array<{ resumeSnapshot?: { id: string } }> };
+  expect(history.profileId).toBe("synthetic-e2e-user");
+  expect(history.applications[0]?.resumeSnapshot?.id).toBe("snapshot-e2e");
 });
