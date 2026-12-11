@@ -38,7 +38,7 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
           match: {
             classification: "REVIEW", technical_fit: "REVIEW", seniority_fit: "Unknown",
             location_fit: "UNKNOWN", compensation_fit: "Unknown", employment_type: null,
-            verified_open: "NOT_VERIFIED", freshness: { source: "STALE", review: "RECHECK" },
+            verified_open: "NOT_VERIFIED", employer_verification: "UNVERIFIED", freshness: { source: "STALE", review: "RECHECK" },
             reasons: ["Title matches: Accountant"], gaps: [],
           },
           }],
@@ -79,13 +79,29 @@ test("persists discovery status through the real API and a failed refresh", asyn
   await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
   await page.getByRole("button", { name: "Record verification" }).click();
   await page.getByLabel("URL you checked").fill("https://example.com/job");
+  await page.getByLabel("I confirm this is an employer-authoritative source.").check();
+  await page.getByLabel("Stable employer ID").fill("sample-employer");
+  await page.getByLabel("I confirm this is the same opening.").check();
+  await page.getByLabel("I confirm the source explicitly reports this opening is open.").check();
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Manual check found an active application path")).toBeVisible();
+  await expect(page.getByText("Employer source verified — user attested")).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Saved", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Pull", exact: true })).toHaveValue("4");
   await expect(page.getByLabel("Pull reason (optional)")).toHaveValue("Local infrastructure");
+  await expect(page.getByText("Employer source verified — user attested")).toBeVisible();
+  await page.getByText("Verification history (1)").click();
+  await page.getByRole("button", { name: "Correct observation" }).click();
+  await page.getByLabel("What did you observe?").selectOption("UNAVAILABLE_OR_NOT_FOUND");
+  await page.getByLabel("URL you checked").fill("https://example.com/job");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Employer source not verified")).toBeVisible();
+  await page.getByLabel("Retraction reason").fill("Wrong observation");
+  await page.getByRole("button", { name: "Retract observation" }).click();
+  await expect(page.getByText("Verification history (3)")).toBeVisible();
+  await expect(page.getByText("Employer source not verified")).toBeVisible();
   const invalid = await page.request.patch("/api/job-discovery", {
     data: { id: "sample:1", pull: 6, pull_reason: null },
   });

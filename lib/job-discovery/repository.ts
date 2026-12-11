@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { JobStatusSchema, NormalizedJobSchema, JobVerificationEventSchema, VerificationObservationSchema, PullSchema } from "./model";
-import type { ConfiguredJobSource, JobStatus, NormalizedJob, JobVerificationEvent, VerificationObservation } from "./model";
+import { EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, JobVerificationEventSchema, VerificationObservationSchema, PullSchema } from "./model";
+import type { ConfiguredJobSource, EmployerAttestation, JobStatus, NormalizedJob, JobVerificationEvent, VerificationObservation } from "./model";
 
 const sourceStateSchema = z.object({
   sourceId: z.string(),
   providerId: z.string(),
   boardId: z.string(),
+  employerId: z.string().optional(),
+  requisitionNamespace: z.string().optional(),
   lastSuccessfulAt: z.string().datetime({ offset: true }).optional(),
   lastAttemptAt: z.string().datetime({ offset: true }),
   error: z.string().optional(),
@@ -26,7 +28,8 @@ export interface JobRepository {
   list(): Promise<NormalizedJob[]>;
   setStatus(id: string, status: JobStatus): Promise<void>;
   setPull(id: string, pull: number | null, reason: string | null): Promise<void>;
-  appendVerificationEvent(jobId: string, observation: VerificationObservation, checkedUrl: string, userNotes?: string): Promise<NormalizedJob>;
+  appendVerificationEvent(jobId: string, observation: VerificationObservation, checkedUrl: string, userNotes?: string, employerAttestation?: EmployerAttestation, correctsEventId?: string): Promise<NormalizedJob>;
+  retractVerificationEvent(jobId: string, eventId: string, reason: string): Promise<NormalizedJob>;
 }
 
 export class JsonJobRepository implements JobRepository {
@@ -83,8 +86,11 @@ export class JsonJobRepository implements JobRepository {
     observation: VerificationObservation,
     checkedUrl: string,
     userNotes?: string,
+    employerAttestation?: EmployerAttestation,
+    correctsEventId?: string,
   ): Promise<NormalizedJob> {
     VerificationObservationSchema.parse(observation);
+    if (employerAttestation) EmployerAttestationSchema.parse(employerAttestation);
     const urlValidated = z.string().url().refine(
       (value) => {
         const protocol = new URL(value).protocol;
@@ -97,6 +103,10 @@ export class JsonJobRepository implements JobRepository {
     await this.update((store) => {
       const job = store.jobs.find((item) => item.id === jobId);
       if (!job) throw new Error(`Job "${jobId}" not found.`);
+      if (employerAttestation && job.employerId && job.employerId !== employerAttestation.employerId) {
+        throw new Error("Attested employer does not match the sighting's employer.");
+      }
+      if (correctsEventId) assertActiveObservation(job, correctsEventId);
 
       const event: JobVerificationEvent = {
         id: randomUUID(),
@@ -105,6 +115,9 @@ export class JsonJobRepository implements JobRepository {
         observation,
         checkedUrl: urlValidated,
         userNotes: userNotes?.trim() || undefined,
+        kind: correctsEventId ? "correction" : "observation",
+        referencesEventId: correctsEventId,
+        employerAttestation,
       };
 
       JobVerificationEventSchema.parse(event);
@@ -119,6 +132,24 @@ export class JsonJobRepository implements JobRepository {
     return resultJob!;
   }
 
+  async retractVerificationEvent(jobId: string, eventId: string, reason: string): Promise<NormalizedJob> {
+    const validReason = z.string().trim().min(1).max(2000).parse(reason);
+    let resultJob: NormalizedJob | undefined;
+    await this.update((store) => {
+      const job = store.jobs.find((item) => item.id === jobId);
+      if (!job) throw new Error(`Job "${jobId}" not found.`);
+      const original = assertActiveObservation(job, eventId);
+      const event = JobVerificationEventSchema.parse({
+        id: randomUUID(), jobId, recordedAt: new Date().toISOString(),
+        kind: "retraction", referencesEventId: eventId,
+        observation: original.observation, checkedUrl: original.checkedUrl, userNotes: validReason,
+      });
+      job.verificationHistory!.push(event);
+      resultJob = job;
+    });
+    return resultJob!;
+  }
+
   async successfulRefresh(
     source: ConfiguredJobSource,
     incoming: NormalizedJob[],
@@ -127,7 +158,10 @@ export class JsonJobRepository implements JobRepository {
     const jobs = z.array(NormalizedJobSchema).parse(incoming);
     const ids = new Set<string>();
     for (const job of jobs) {
-      if (job.sourceId !== source.id || job.providerId !== source.providerId || ids.has(job.id)) {
+      if (job.sourceId !== source.id || job.providerId !== source.providerId ||
+          job.employerId !== source.employerId ||
+          (job.requisitionEvidence && job.requisitionEvidence.namespace !== source.requisitionNamespace) ||
+          ids.has(job.id)) {
         throw new Error("Source refresh contains invalid or duplicate job identities.");
       }
       ids.add(job.id);
@@ -140,9 +174,30 @@ export class JsonJobRepository implements JobRepository {
         const providerJob = { ...job };
         delete providerJob.pull;
         delete providerJob.pull_reason;
+        delete providerJob.verificationHistory;
+        delete providerJob.requisitionEvidenceHistory;
+        delete providerJob.legacyRequisitionIds;
+        delete providerJob.urlHistory;
         if (existing) {
+          const previous = existing.requisitionEvidence;
+          const next = providerJob.requisitionEvidence;
+          const sameEvidence = previous && next && JSON.stringify({ ...previous, observedAt: "" }) === JSON.stringify({ ...next, observedAt: "" });
+          const history = [...existing.requisitionEvidenceHistory ?? []];
+          if (previous && !sameEvidence) history.push(previous);
+          const legacy = [...existing.legacyRequisitionIds ?? []];
+          const urls = [...existing.urlHistory ?? []];
+          if (existing.sourceUrl !== providerJob.sourceUrl || existing.applyUrl !== providerJob.applyUrl) {
+            urls.push({ sourceUrl: existing.sourceUrl, applyUrl: existing.applyUrl, observedAt: existing.lastSeenAt });
+          }
+          if (!previous && existing.requisitionId && existing.requisitionId !== providerJob.requisitionId && !legacy.includes(existing.requisitionId)) {
+            legacy.push(existing.requisitionId);
+          }
           store.jobs[index] = {
             ...providerJob,
+            requisitionEvidence: sameEvidence ? previous : next,
+            requisitionEvidenceHistory: history.length ? history : undefined,
+            legacyRequisitionIds: legacy.length ? legacy : undefined,
+            urlHistory: urls.length ? urls : undefined,
             discoveredAt: existing.discoveredAt,
             lastSeenAt: timestamp,
             status: existing.status === "possibly-closed"
@@ -166,6 +221,8 @@ export class JsonJobRepository implements JobRepository {
         sourceId: source.id,
         providerId: source.providerId,
         boardId: source.boardId,
+        employerId: source.employerId,
+        requisitionNamespace: source.requisitionNamespace,
         lastAttemptAt: timestamp,
         lastSuccessfulAt: timestamp,
       });
@@ -174,14 +231,14 @@ export class JsonJobRepository implements JobRepository {
 
   async failedRefresh(source: ConfiguredJobSource, timestamp: string, error: string): Promise<void> {
     await this.update((store) => {
+      assertSameBoard(store.sources, source);
       const existing = store.sources.find((item) => item.sourceId === source.id);
-      if (existing && (existing.boardId !== source.boardId || existing.providerId !== source.providerId)) {
-        throw new Error(`Source "${source.id}" changed board identity; use a new source ID.`);
-      }
       setSourceState(store.sources, {
         sourceId: source.id,
         providerId: source.providerId,
         boardId: source.boardId,
+        employerId: source.employerId,
+        requisitionNamespace: source.requisitionNamespace,
         lastAttemptAt: timestamp,
         lastSuccessfulAt: existing?.lastSuccessfulAt,
         error,
@@ -226,9 +283,20 @@ function isMissing(error: unknown): boolean {
 
 function assertSameBoard(states: SourceState[], source: ConfiguredJobSource): void {
   const existing = states.find((item) => item.sourceId === source.id);
-  if (existing && (existing.providerId !== source.providerId || existing.boardId !== source.boardId)) {
+  if (existing && (existing.providerId !== source.providerId || existing.boardId !== source.boardId ||
+      (existing.employerId !== undefined && existing.employerId !== source.employerId) ||
+      (existing.requisitionNamespace !== undefined && existing.requisitionNamespace !== source.requisitionNamespace))) {
     throw new Error(`Source "${source.id}" changed board identity; use a new source ID.`);
   }
+}
+
+function assertActiveObservation(job: NormalizedJob, eventId: string): JobVerificationEvent {
+  const history = job.verificationHistory ?? [];
+  const event = history.find((item) => item.id === eventId);
+  if (!event || event.kind === "retraction" || history.some((item) => item.referencesEventId === eventId)) {
+    throw new Error("Verification observation not found or already corrected/retracted.");
+  }
+  return event;
 }
 
 function setSourceState(states: SourceState[], state: SourceState): void {

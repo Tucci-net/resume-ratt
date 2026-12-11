@@ -90,6 +90,7 @@ export class LeverAdapter implements JobSourceAdapter<LeverJob> {
     return NormalizedJobSchema.parse({
       id: `${valid.id}:${job.id}`,
       companyName: valid.companyName,
+      employerId: valid.employerId,
       title: job.text,
       location: job.categories?.location || undefined,
       employment_type: job.categories?.commitment?.trim() || undefined,

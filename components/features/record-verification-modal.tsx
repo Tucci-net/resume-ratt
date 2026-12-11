@@ -1,26 +1,39 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import type { NormalizedJob, VerificationObservation } from "@/lib/job-discovery/model";
+import type { EmployerAttestation, NormalizedJob, VerificationObservation } from "@/lib/job-discovery/model";
+
+export type VerificationSubmission = {
+  observation: VerificationObservation;
+  checkedUrl: string;
+  userNotes?: string;
+  employerAttestation?: EmployerAttestation;
+  correctsEventId?: string;
+};
 
 interface RecordVerificationModalProps {
   job: NormalizedJob;
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (observation: VerificationObservation, checkedUrl: string, userNotes?: string) => Promise<void>;
+  correctsEventId?: string;
+  onSubmit: (submission: VerificationSubmission) => Promise<void>;
 }
 
 const observations: { value: VerificationObservation; label: string }[] = [
   { value: "ACTIVE_APPLICATION_PATH", label: "Active application path found" },
-  { value: "EXPLICITLY_CLOSED", label: "Posting is closed" },
+  { value: "EXPLICITLY_CLOSED", label: "Source explicitly says the posting is closed or removed" },
   { value: "UNAVAILABLE_OR_NOT_FOUND", label: "URL not found or not accessible" },
   { value: "AMBIGUOUS", label: "Cannot determine status" },
 ];
 
-export function RecordVerificationModal({ job, isOpen, onClose, onSubmit }: RecordVerificationModalProps) {
+export function RecordVerificationModal({ job, isOpen, onClose, onSubmit, correctsEventId }: RecordVerificationModalProps) {
   const [observation, setObservation] = useState<VerificationObservation>("ACTIVE_APPLICATION_PATH");
   const [checkedUrl, setCheckedUrl] = useState("");
   const [userNotes, setUserNotes] = useState("");
+  const [authority, setAuthority] = useState(false);
+  const [sameOpening, setSameOpening] = useState(false);
+  const [explicitlyOpen, setExplicitlyOpen] = useState(false);
+  const [employerId, setEmployerId] = useState(job.employerId ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -38,6 +51,10 @@ export function RecordVerificationModal({ job, isOpen, onClose, onSubmit }: Reco
     setCheckedUrl("");
     setUserNotes("");
     setObservation("ACTIVE_APPLICATION_PATH");
+    setAuthority(false);
+    setSameOpening(false);
+    setExplicitlyOpen(false);
+    setEmployerId(job.employerId ?? "");
     onClose();
   }
 
@@ -62,10 +79,21 @@ export function RecordVerificationModal({ job, isOpen, onClose, onSubmit }: Reco
       setError("URL must use HTTP or HTTPS.");
       return;
     }
+    if (authority && (!sameOpening || !/^[a-z0-9][a-z0-9-]*$/.test(employerId) ||
+        (observation === "ACTIVE_APPLICATION_PATH" && !explicitlyOpen))) {
+      setError("Confirm the same opening, enter a valid employer ID, and explicitly confirm an open posting when applicable.");
+      return;
+    }
 
     setBusy(true);
     try {
-      await onSubmit(observation, checkedUrl, userNotes.trim() || undefined);
+      await onSubmit({
+        observation, checkedUrl, userNotes: userNotes.trim() || undefined, correctsEventId,
+        employerAttestation: authority ? {
+          employerId, authorityAttested: true, sameOpeningConfirmed: true, method: "USER_ATTESTED",
+          ...(observation === "ACTIVE_APPLICATION_PATH" ? { openingExplicitlyOpen: true as const } : {}),
+        } : undefined,
+      });
       handleClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to record verification.");
@@ -84,7 +112,19 @@ export function RecordVerificationModal({ job, isOpen, onClose, onSubmit }: Reco
         <div>
           <h2 className="text-xl font-semibold">{job.companyName}</h2>
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{job.title}</p>
+          {correctsEventId && <p className="mt-1 text-sm">Correcting observation {correctsEventId}; the original remains in history.</p>}
         </div>
+
+        <fieldset className="space-y-2 text-sm">
+          <legend className="font-medium">Employer-source attestation (optional)</legend>
+          <label className="block"><input type="checkbox" checked={authority} onChange={(e) => setAuthority(e.target.checked)} /> I confirm this is an employer-authoritative source.</label>
+          {authority && <>
+            <label className="block">Stable employer ID{" "}<input className="rounded border border-neutral-300 bg-transparent p-2 dark:border-neutral-700" value={employerId} disabled={Boolean(job.employerId)} onChange={(e) => setEmployerId(e.target.value)} /></label>
+            <label className="block"><input type="checkbox" checked={sameOpening} onChange={(e) => setSameOpening(e.target.checked)} /> I confirm this is the same opening.</label>
+            {observation === "ACTIVE_APPLICATION_PATH" && <label className="block"><input type="checkbox" checked={explicitlyOpen} onChange={(e) => setExplicitlyOpen(e.target.checked)} /> I confirm the source explicitly reports this opening is open.</label>}
+            <p>This records your attestation; it is not independently authenticated.</p>
+          </>}
+        </fieldset>
 
         <div>
           <label htmlFor="observation" className="block text-sm font-medium">

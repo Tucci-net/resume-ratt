@@ -1,6 +1,6 @@
 import type { SearchProfile } from "../search-intelligence/model";
 import type { NormalizedJob } from "./model";
-import { assessJobFreshness, deriveVerificationDisplayState } from "./verification";
+import { assessJobFreshness, deriveEmployerVerification, deriveVerificationDisplayState } from "./verification";
 import type { JobFreshness } from "./verification";
 
 export type JobMatch = {
@@ -11,6 +11,7 @@ export type JobMatch = {
   compensation_fit: string;
   employment_type: string | null;
   verified_open: ReturnType<typeof deriveVerificationDisplayState>["displayState"];
+  employer_verification: ReturnType<typeof deriveEmployerVerification>;
   freshness: JobFreshness;
   reasons: string[];
   gaps: string[];
@@ -116,6 +117,7 @@ export function matchJob(job: NormalizedJob, profile: SearchProfile, now: Date =
     compensation_fit: salaryConflict ? "Below minimum" : salaryComparable ? "Range reaches minimum; review" : "Unknown",
     employment_type: job.employment_type ?? null,
     verified_open: deriveVerificationDisplayState(job, now).displayState,
+    employer_verification: deriveEmployerVerification(job, now),
     freshness: assessJobFreshness(job, now),
     reasons,
     gaps,

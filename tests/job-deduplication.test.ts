@@ -3,7 +3,7 @@ import { groupOpportunities } from "../lib/job-discovery/deduplication";
 import type { NormalizedJob } from "../lib/job-discovery/model";
 
 const job: NormalizedJob = {
-  id: "board-a:1", companyName: "Example", title: "Engineer",
+  id: "board-a:1", companyName: "Example", employerId: "example", title: "Engineer",
   location: "Portland, OR", providerId: "greenhouse", sourceId: "board-a",
   sourceJobId: "1", sourceUrl: "https://example.com/jobs/123",
   applyUrl: "https://example.com/jobs/123",
@@ -14,13 +14,21 @@ const other: NormalizedJob = {
   ...job, id: "board-b:2", sourceId: "board-b", sourceJobId: "2",
   providerId: "lever", sourceUrl: "https://other.example.com/jobs/2",
 };
+function evidence(item: NormalizedJob, value: string, namespace = "employer-req") {
+  return {
+    employerId: item.employerId!, namespace, rawValue: value, value,
+    sourceId: item.sourceId, sourceField: "requisition_id",
+    sourceUrl: item.sourceUrl, observedAt: item.lastSeenAt,
+  };
+}
 
 describe("opportunity grouping", () => {
   it("groups matching employer requisitions while preserving each complete sighting", () => {
-    const first = { ...job, requisitionId: "REQ-42", pull: 5, pull_reason: "Product" };
+    const first = { ...job, requisitionId: "REQ-42", requisitionEvidence: evidence(job, "REQ-42"), pull: 5, pull_reason: "Product" };
     const second: NormalizedJob = {
       ...other, companyName: "  EXAMPLE  ", requisitionId: "REQ-42", status: "possibly-closed",
       applyUrl: other.sourceUrl,
+      requisitionEvidence: evidence(other, "REQ-42"),
       lastSeenAt: "2025-12-01T00:00:00Z",
       verificationHistory: [{
         id: "00000000-0000-4000-8000-000000000001", jobId: other.id,
@@ -31,7 +39,7 @@ describe("opportunity grouping", () => {
     const groups = groupOpportunities([second, first]);
     expect(groups).toEqual([{
       id: first.id, sightings: [first, second],
-      matchReasons: ["Same employer and requisition ID"], ambiguous: false,
+      matchReasons: ["Same employer, issuer namespace, and requisition ID"], ambiguous: false,
     }]);
   });
 
@@ -59,11 +67,25 @@ describe("opportunity grouping", () => {
     const generic = { ...job, sourceUrl: "https://example.com/jobs/search", applyUrl: "https://example.com/jobs/search" };
     const sameGeneric = { ...other, sourceUrl: generic.sourceUrl, applyUrl: generic.applyUrl };
     expect(groupOpportunities([generic, sameGeneric])).toHaveLength(2);
-    expect(groupOpportunities([job, { ...other, companyName: "Other" }])).toHaveLength(2);
+    expect(groupOpportunities([job, { ...other, companyName: "Other", employerId: "other-employer" }])).toHaveLength(2);
     expect(groupOpportunities([job, {
       ...other, sourceUrl: "https://example.com/jobs/123?location=2",
       applyUrl: "https://example.com/jobs/123?location=2",
     }])).toHaveLength(2);
+  });
+
+  it("uses employer and issuer scopes, never legacy IDs or names as identity", () => {
+    const a = { ...job, requisitionId: "001", requisitionEvidence: evidence(job, "001"), applyUrl: job.sourceUrl };
+    const b = { ...other, requisitionId: "001", requisitionEvidence: evidence(other, "001"), applyUrl: other.sourceUrl };
+    expect(groupOpportunities([a, b])).toHaveLength(1);
+    const otherEmployer = { ...b, employerId: "other", requisitionEvidence: { ...b.requisitionEvidence, employerId: "other" } };
+    expect(groupOpportunities([a, otherEmployer])).toHaveLength(2);
+    expect(groupOpportunities([a, { ...b, requisitionEvidence: evidence(other, "001", "different-issuer") }])).toHaveLength(2);
+    const legacy = { ...b, requisitionEvidence: undefined };
+    const groups = groupOpportunities([a, legacy]);
+    expect(groups).toHaveLength(2);
+    expect(groups.every((group) => group.ambiguous)).toBe(true);
+    expect(groupOpportunities([{ ...job, employerId: undefined }, { ...other, employerId: undefined }])).toHaveLength(2);
   });
 
   it("leaves conflicts and transitive ambiguity separate and visible", () => {

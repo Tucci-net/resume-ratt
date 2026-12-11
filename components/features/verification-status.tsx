@@ -1,15 +1,17 @@
 "use client";
 
 import type { NormalizedJob } from "@/lib/job-discovery/model";
-import type { JobFreshness, VerificationDisplayState } from "@/lib/job-discovery/verification";
+import { activeVerificationEvents } from "@/lib/job-discovery/verification";
+import type { EmployerVerification, JobFreshness, VerificationDisplayState } from "@/lib/job-discovery/verification";
 
 interface VerificationStatusProps {
   job: NormalizedJob;
   freshness: JobFreshness;
   manual: VerificationDisplayState;
+  employer: EmployerVerification;
 }
 
-export function VerificationStatus({ job, freshness, manual }: VerificationStatusProps) {
+export function VerificationStatus({ job, freshness, manual, employer }: VerificationStatusProps) {
   const sourceLabels = {
     RECENT: "Recently seen on configured board",
     STALE: "Board sighting is stale; refresh or recheck",
@@ -24,7 +26,15 @@ export function VerificationStatus({ job, freshness, manual }: VerificationStatu
     COULD_NOT_VERIFY: "Manual check could not verify",
     NOT_VERIFIED: "Not manually verified",
   };
-  const latest = job.verificationHistory?.[job.verificationHistory.length - 1];
+  const employerLabels: Record<EmployerVerification, string> = {
+    EMPLOYER_VERIFIED: "Employer source verified — user attested",
+    CONFIRMED_CLOSED: "Employer source explicitly reported closed — user attested",
+    STALE: "Employer-source observation is stale; reverify",
+    UNVERIFIED: "Employer source not verified",
+    CONFLICT: "Conflicting employer-source observations; review",
+  };
+  const active = activeVerificationEvents(job);
+  const latest = active[active.length - 1];
 
   return (
     <div className="mt-3 rounded-md bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-800">
@@ -32,6 +42,7 @@ export function VerificationStatus({ job, freshness, manual }: VerificationStatu
       <p>{sourceLabels[freshness.source]}</p>
       <p className="text-xs opacity-75">Last seen: {job.lastSeenAt}</p>
       <p>{manualLabels[manual]}{latest ? ` · ${latest.recordedAt}` : ""}</p>
+      <p>{employerLabels[employer]}</p>
       {freshness.review === "CONFLICT" && <p className="font-medium">Closure evidence needs review before applying.</p>}
       {latest && (
         <p className="mt-1 break-all text-xs opacity-75">

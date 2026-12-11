@@ -17,26 +17,32 @@ function jobDetailUrl(value: string): string | undefined {
   const leverJob = /^(?:jobs|jobs\.eu)\.lever\.co$/i.test(url.hostname) &&
     /^\/[^/]+\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/?$/i.test(url.pathname);
   if ((!match || !/\d/.test(match[1]!)) && !leverJob) return undefined;
-  return url.href;
+  return value;
 }
 
 function keys(job: NormalizedJob): string[] {
-  const employer = normalizedText(job.companyName);
-  const result = job.requisitionId
-    ? [`requisition:${JSON.stringify([employer, job.requisitionId])}`]
+  const evidence = job.requisitionEvidence;
+  const result = evidence && job.employerId === evidence.employerId
+    ? [`requisition:${JSON.stringify([evidence.employerId, evidence.namespace, evidence.value])}`]
     : [];
   for (const url of new Set([job.sourceUrl, job.applyUrl])) {
     const detailUrl = jobDetailUrl(url);
-    if (detailUrl) result.push(`url:${JSON.stringify([employer, detailUrl])}`);
+    if (detailUrl) result.push(`url:${JSON.stringify(detailUrl)}`);
   }
   return [...new Set(result)];
 }
 
 function compatible(a: NormalizedJob, b: NormalizedJob): boolean {
-  return a.sourceId !== b.sourceId &&
+  const aReq = a.requisitionEvidence;
+  const bReq = b.requisitionEvidence;
+  const comparable = !aReq || !bReq || aReq.namespace === bReq.namespace;
+  const aValue = aReq?.value ?? a.requisitionId;
+  const bValue = bReq?.value ?? b.requisitionId;
+  return Boolean(a.employerId && b.employerId && a.employerId === b.employerId) &&
+    a.sourceId !== b.sourceId &&
     normalizedText(a.title) === normalizedText(b.title) &&
     (!a.location?.trim() || !b.location?.trim() || normalizedText(a.location) === normalizedText(b.location)) &&
-    (!a.requisitionId || !b.requisitionId || a.requisitionId === b.requisitionId);
+    (!comparable || !aValue || !bValue || aValue === bValue);
 }
 
 export function groupOpportunities(jobs: NormalizedJob[]): Opportunity[] {
@@ -85,7 +91,7 @@ export function groupOpportunities(jobs: NormalizedJob[]): Opportunity[] {
         id: ordered[component[0]!]!.id,
         sightings: component.map((index) => ordered[index]!),
         matchReasons: [...new Set(sharedKeys.map((key) => key.startsWith("requisition:")
-          ? "Same employer and requisition ID"
+          ? "Same employer, issuer namespace, and requisition ID"
           : "Same employer and job-detail URL"))],
         ambiguous: false,
       });
@@ -97,6 +103,31 @@ export function groupOpportunities(jobs: NormalizedJob[]): Opportunity[] {
           matchReasons: [],
           ambiguous: component.length > 1,
         });
+      }
+    }
+  }
+  const groupsByJob = new Map<string, Opportunity>();
+  for (const opportunity of opportunities) {
+    for (const sighting of opportunity.sightings) groupsByJob.set(sighting.id, opportunity);
+  }
+  const byLegacyId = new Map<string, NormalizedJob[]>();
+  for (const job of ordered) {
+    if (!job.requisitionId) continue;
+    const candidates = byLegacyId.get(job.requisitionId) ?? [];
+    candidates.push(job);
+    byLegacyId.set(job.requisitionId, candidates);
+  }
+  for (const candidates of byLegacyId.values()) {
+    for (const [index, a] of candidates.entries()) {
+      for (const b of candidates.slice(index + 1)) {
+        if (a.sourceId === b.sourceId || (a.requisitionEvidence && b.requisitionEvidence) ||
+            (a.employerId && b.employerId && a.employerId !== b.employerId)) continue;
+        const first = groupsByJob.get(a.id)!;
+        const second = groupsByJob.get(b.id)!;
+        if (first !== second) {
+          first.ambiguous = true;
+          second.ambiguous = true;
+        }
       }
     }
   }

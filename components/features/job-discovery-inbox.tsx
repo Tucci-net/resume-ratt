@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { ConfiguredJobSourceSchema, NormalizedJobSchema } from "@/lib/job-discovery/model";
-import { JobFreshnessSchema } from "@/lib/job-discovery/verification";
-import type { JobStatus, VerificationObservation, NormalizedJob } from "@/lib/job-discovery/model";
+import { activeVerificationEvents, EmployerVerificationSchema, JobFreshnessSchema } from "@/lib/job-discovery/verification";
+import type { JobStatus, NormalizedJob } from "@/lib/job-discovery/model";
 import { RecordVerificationModal } from "./record-verification-modal";
+import type { VerificationSubmission } from "./record-verification-modal";
 import { VerificationStatus } from "./verification-status";
 
 const sightingSchema = z.object({
@@ -18,6 +19,7 @@ const sightingSchema = z.object({
       compensation_fit: z.string(),
       employment_type: z.string().nullable(),
       verified_open: z.enum(["MANUALLY_VERIFIED_OPEN", "OPEN_CHECK_STALE", "CHECK_IN_FUTURE", "MANUALLY_VERIFIED_CLOSED", "COULD_NOT_VERIFY", "NOT_VERIFIED"]),
+      employer_verification: EmployerVerificationSchema,
       freshness: JobFreshnessSchema,
       reasons: z.array(z.string()),
       gaps: z.array(z.string()),
@@ -49,7 +51,7 @@ export function JobDiscoveryInbox() {
   const [tab, setTab] = useState<Tab>("new");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [verificationModal, setVerificationModal] = useState<NormalizedJob | null>(null);
+  const [verificationModal, setVerificationModal] = useState<{ job: NormalizedJob; correctsEventId?: string } | null>(null);
 
   const request = useCallback(async (method: "GET" | "POST" | "PATCH", body?: object) => {
     setBusy(true);
@@ -92,11 +94,7 @@ export function JobDiscoveryInbox() {
     void request("PATCH", { id, status });
   }
 
-  async function handleRecordVerification(
-    observation: VerificationObservation,
-    checkedUrl: string,
-    userNotes?: string,
-  ) {
+  async function handleRecordVerification(submission: VerificationSubmission) {
     if (!verificationModal) return;
     setError("");
     try {
@@ -104,10 +102,8 @@ export function JobDiscoveryInbox() {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          jobId: verificationModal.id,
-          observation,
-          checkedUrl,
-          userNotes,
+          jobId: verificationModal.job.id,
+          ...submission,
         }),
         cache: "no-store",
       });
@@ -121,6 +117,28 @@ export function JobDiscoveryInbox() {
       setVerificationModal(null);
     } catch (err) {
       throw err instanceof Error ? err : new Error("Failed to record verification.");
+    }
+  }
+
+  async function retractVerification(jobId: string, retractEventId: string, reason: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/job-discovery", {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jobId, retractEventId, reason }), cache: "no-store",
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        const message = z.object({ error: z.string() }).safeParse(payload);
+        throw new Error(message.success ? message.data.error : `Request failed (${response.status}).`);
+      }
+      NormalizedJobSchema.parse(payload);
+      await request("GET");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to retract verification.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -159,7 +177,12 @@ export function JobDiscoveryInbox() {
         {opportunity.sightings.length > 1 && opportunity.sightings.some(({ match }) => match.freshness.review === "CONFLICT") && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">At least one sighting has closure evidence; review all sources before applying.</p>}
         {opportunity.sightings.map(({ job, match }) => <section key={job.id} aria-label={`Sighting ${job.sourceId}: ${job.sourceJobId}`} className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
         <p className="text-sm font-medium">Source: {job.sourceId} ({job.providerId}) · Job ID: {job.sourceJobId} · Status: {job.status}</p>
-        {job.requisitionId && <p className="text-sm">Requisition ID: {job.requisitionId}</p>}
+        {job.employerId && <p className="text-sm">Employer ID: {job.employerId}</p>}
+        {job.requisitionId && <p className="text-sm">Requisition ID: {job.requisitionId}{job.requisitionEvidence ? ` · Issuer: ${job.requisitionEvidence.namespace} · Field: ${job.requisitionEvidence.sourceField} · Observed: ${job.requisitionEvidence.observedAt}` : " (unscoped historical evidence)"}</p>}
+        {job.requisitionEvidence && <p className="text-sm break-all">Raw requisition: {job.requisitionEvidence.rawValue} · <a className="underline" href={job.requisitionEvidence.sourceUrl} target="_blank" rel="noopener noreferrer">Source</a></p>}
+        {job.legacyRequisitionIds?.map((value) => <p className="text-sm" key={value}>Historical unscoped requisition: {value}</p>)}
+        {job.requisitionEvidenceHistory?.map((evidence, index) => <p className="text-sm break-all" key={`${evidence.observedAt}-${index}`}>Historical requisition: {evidence.rawValue} · Employer: {evidence.employerId} · Issuer: {evidence.namespace} · Observed: {evidence.observedAt} · <a className="underline" href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">Source</a></p>)}
+        {job.urlHistory?.map((entry, index) => <p className="text-sm break-all" key={`${entry.observedAt}-${index}`}>Previous URLs ({entry.observedAt}): <a className="underline" href={entry.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.sourceUrl}</a> · <a className="underline" href={entry.applyUrl} target="_blank" rel="noopener noreferrer">{entry.applyUrl}</a></p>)}
         <p className="text-sm">Title: {job.title}{job.location ? ` · ${job.location}` : ""}</p>
         <p className="text-sm">Discovered: {job.discoveredAt}{job.firstPublishedAt ? ` · Published: ${job.firstPublishedAt}` : ""}{job.updatedAt ? ` · Updated: ${job.updatedAt}` : ""}</p>
         <p className="text-sm font-medium">Technical fit: {match.technical_fit}</p>
@@ -178,18 +201,24 @@ export function JobDiscoveryInbox() {
         </div>
         {match.reasons.length > 0 && <div className="mt-3 text-sm"><p className="font-medium">Why surfaced</p><ul>{match.reasons.map((reason) => <li key={reason}>✓ {reason}</li>)}</ul></div>}
         {match.gaps.length > 0 && <div className="mt-3 text-sm text-neutral-600 dark:text-neutral-400"><p className="font-medium">Review</p><ul>{match.gaps.map((gap) => <li key={gap}>△ {gap}</li>)}</ul></div>}
-        <VerificationStatus job={job} manual={match.verified_open} freshness={match.freshness} />
+        <VerificationStatus job={job} manual={match.verified_open} freshness={match.freshness} employer={match.employer_verification} />
         {job.verificationHistory && job.verificationHistory.length > 0 && <details className="mt-2 text-sm">
           <summary>Verification history ({job.verificationHistory.length})</summary>
           <ul>{job.verificationHistory.map((event) => <li key={event.id} className="mt-1 break-all">
-            {event.recordedAt} · {event.observation} · <a className="underline" href={event.checkedUrl} target="_blank" rel="noopener noreferrer">{event.checkedUrl}</a>{event.userNotes ? ` · ${event.userNotes}` : ""}
+            {event.recordedAt} · {event.kind ?? "observation"} · {event.observation} · <a className="underline" href={event.checkedUrl} target="_blank" rel="noopener noreferrer">{event.checkedUrl}</a>{event.userNotes ? ` · ${event.userNotes}` : ""}
+            {event.referencesEventId && <p>References observation: {event.referencesEventId}</p>}
+            {event.employerAttestation ? <p>Employer: {event.employerAttestation.employerId} · User attested authority and same opening{event.employerAttestation.openingExplicitlyOpen ? " and explicitly open" : ""}</p> : event.kind !== "retraction" && <p>Source authority unknown</p>}
+            {activeVerificationEvents(job).some((item) => item.id === event.id) && <div className="mt-1 flex flex-wrap gap-2">
+              <button type="button" className={button} disabled={busy} onClick={() => setVerificationModal({ job, correctsEventId: event.id })}>Correct observation</button>
+              <RetractionEditor disabled={busy} onRetract={(reason) => retractVerification(job.id, event.id, reason)} />
+            </div>}
           </li>)}</ul>
         </details>}
         <PullEditor job={job} busy={busy} onSave={(pull, pull_reason) => void request("PATCH", { id: job.id, pull, pull_reason })} />
         <div className="mt-4 flex flex-wrap gap-2">
           <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>
           {job.applyUrl !== job.sourceUrl && <a className={button} href={job.applyUrl} target="_blank" rel="noopener noreferrer">Application link</a>}
-          {(job.status === "saved" || job.status === "possibly-closed") && <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal(job)}>Record verification</button>}
+          <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal({ job })}>Record verification</button>
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "saved")}>Save</button>}
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "dismissed")}>Dismiss</button>}
           {job.status === "dismissed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "new")}>Restore</button>}
@@ -197,8 +226,19 @@ export function JobDiscoveryInbox() {
         </section>)}
       </article>)}
     </div>
-    {verificationModal && <RecordVerificationModal job={verificationModal} isOpen={Boolean(verificationModal)} onClose={() => setVerificationModal(null)} onSubmit={handleRecordVerification} />}
+    {verificationModal && <RecordVerificationModal key={`${verificationModal.job.id}-${verificationModal.correctsEventId ?? "new"}`} job={verificationModal.job} correctsEventId={verificationModal.correctsEventId} isOpen onClose={() => setVerificationModal(null)} onSubmit={handleRecordVerification} />}
   </main>;
+}
+
+function RetractionEditor({ disabled, onRetract }: { disabled: boolean; onRetract: (reason: string) => Promise<void> }) {
+  const [reason, setReason] = useState("");
+  return <form className="flex flex-wrap gap-2" onSubmit={(event) => {
+    event.preventDefault();
+    void onRetract(reason.trim());
+  }}>
+    <label>Retraction reason{" "}<input className="rounded border border-neutral-300 bg-transparent p-2 dark:border-neutral-700" required maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+    <button className={button} type="submit" disabled={disabled || !reason.trim()}>Retract observation</button>
+  </form>;
 }
 
 function PullEditor({ job, busy, onSave }: {

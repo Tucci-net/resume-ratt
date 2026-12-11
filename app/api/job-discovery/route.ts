@@ -4,7 +4,7 @@ import { getDefaultCareerProfileId } from "@/config/career-profile";
 import { loadSearchStrategy } from "@/lib/search-intelligence/service";
 import { compareJobsForReview, compareOpportunitiesForReview, matchJob } from "@/lib/job-discovery/matching";
 import { groupOpportunities } from "@/lib/job-discovery/deduplication";
-import { JobStatusSchema, NormalizedJobSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
+import { EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
 import { loadConfiguredSources } from "@/lib/job-discovery/sources";
 
@@ -65,12 +65,21 @@ const updateRequestSchema = z.union([
   }).strict(),
 ]);
 
-const recordVerificationSchema = z.object({
-  jobId: z.string().min(1),
-  observation: VerificationObservationSchema,
-  checkedUrl: z.string().url(),
-  userNotes: z.string().optional(),
-});
+const recordVerificationSchema = z.union([
+  z.object({
+    jobId: z.string().min(1),
+    observation: VerificationObservationSchema,
+    checkedUrl: z.string().url(),
+    userNotes: z.string().max(2000).optional(),
+    employerAttestation: EmployerAttestationSchema.optional(),
+    correctsEventId: z.string().uuid().optional(),
+  }).strict(),
+  z.object({
+    jobId: z.string().min(1),
+    retractEventId: z.string().uuid(),
+    reason: z.string().trim().min(1).max(2000),
+  }).strict(),
+]);
 
 export async function PATCH(request: Request) {
   if (process.env.NODE_ENV !== "development") return unavailable();
@@ -115,12 +124,12 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: errors || "Invalid verification request." }, { status: 400 });
   }
   try {
-    const updated = await discoveryRuntime.service.recordVerification(
-      result.data.jobId,
-      result.data.observation,
-      result.data.checkedUrl,
-      result.data.userNotes,
-    );
+    const updated = "retractEventId" in result.data
+      ? await discoveryRuntime.service.retractVerification(result.data.jobId, result.data.retractEventId, result.data.reason)
+      : await discoveryRuntime.service.recordVerification(
+          result.data.jobId, result.data.observation, result.data.checkedUrl,
+          result.data.userNotes, result.data.employerAttestation, result.data.correctsEventId,
+        );
     return NextResponse.json(NormalizedJobSchema.parse(updated));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to record verification.";

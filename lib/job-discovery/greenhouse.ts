@@ -10,6 +10,7 @@ import { jobDescriptionText } from "./text";
 const greenhouseJobSchema = z.object({
   id: z.number().int().positive(),
   title: z.string().trim().min(1),
+  requisition_id: z.string().nullable().optional(),
   location: z.object({ name: z.string() }).nullable().optional(),
   absolute_url: z.string().url(),
   content: z.string().nullable().optional(),
@@ -68,12 +69,26 @@ export class GreenhouseAdapter implements JobSourceAdapter<GreenhouseJob> {
     return NormalizedJobSchema.parse({
       id: `${validSource.id}:${job.id}`,
       companyName: validSource.companyName,
+      employerId: validSource.employerId,
       title: job.title,
       location: job.location?.name || undefined,
       description: job.content ? jobDescriptionText(job.content) || undefined : undefined,
       providerId: this.providerId,
       sourceId: validSource.id,
       sourceJobId: String(job.id),
+      requisitionId: job.requisition_id?.trim() || undefined,
+      requisitionEvidence: job.requisition_id?.trim() && validSource.employerId && validSource.requisitionNamespace
+        ? {
+            employerId: validSource.employerId,
+            namespace: validSource.requisitionNamespace,
+            rawValue: job.requisition_id,
+            value: job.requisition_id.trim(),
+            sourceId: validSource.id,
+            sourceField: "requisition_id",
+            sourceUrl: job.absolute_url,
+            observedAt: timestamp,
+          }
+        : undefined,
       sourceUrl: job.absolute_url,
       applyUrl: job.absolute_url,
       firstPublishedAt: job.first_published || undefined,
