@@ -8,6 +8,9 @@ import { groupOpportunities } from "@/lib/job-discovery/deduplication";
 import { EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
 import { loadConfiguredSources } from "@/lib/job-discovery/sources";
+import { applicationRepository } from "@/lib/application-history/runtime";
+import { reviewApplications } from "@/lib/application-history/matching";
+import { getApplicationProfileId } from "@/lib/application-history/profile";
 
 function unavailable() {
   return NextResponse.json(
@@ -20,12 +23,21 @@ export async function GET() {
   if (process.env.NODE_ENV !== "development") return unavailable();
   const profileId = getDefaultCareerProfileId();
   if (!profileId) return NextResponse.json({ error: "No career profile selected." }, { status: 400 });
-  const [sources, jobs, states, strategy] = await Promise.all([
+  const applicationProfileId = getApplicationProfileId();
+  const [sources, jobs, states, strategy, applications] = await Promise.all([
     loadConfiguredSources(),
     discoveryRuntime.repository.list(),
     discoveryRuntime.repository.sourceStates(),
     loadSearchStrategy(profileId),
+    applicationProfileId ? applicationRepository.list(applicationProfileId) : Promise.resolve(undefined),
   ]);
+  const boards = [
+    ...states.map((state) => ({
+      sourceId: state.sourceId, providerId: state.providerId, boardId: state.boardId, error: state.error,
+      enabled: sources.find((source) => source.id === state.sourceId && source.providerId === state.providerId && source.boardId === state.boardId)?.enabled,
+    })),
+    ...sources.filter((source) => !states.some((state) => state.sourceId === source.id)).map((source) => ({ sourceId: source.id, providerId: source.providerId, boardId: source.boardId, enabled: source.enabled })),
+  ];
   const now = new Date();
   const evaluated = jobs.map((job) => ({ job, match: matchJob(job, strategy.searchProfile, now) })).sort(compareJobsForReview);
   const byId = new Map(evaluated.map((item) => [item.job.id, item]));
@@ -34,6 +46,7 @@ export async function GET() {
     matchReasons: opportunity.matchReasons,
     ambiguous: opportunity.ambiguous,
     assessment: assessOpportunity(opportunity.sightings, strategy.searchProfile),
+    applicationReview: applications ? reviewApplications(opportunity.sightings, applications, boards) : undefined,
     sightings: opportunity.sightings.map((job) => byId.get(job.id)!).sort(compareJobsForReview),
   })).sort((a, b) => compareOpportunitiesForReview(a, b) || a.id.localeCompare(b.id));
   return NextResponse.json({
@@ -41,6 +54,8 @@ export async function GET() {
     states,
     jobs: evaluated,
     opportunities,
+    applications,
+    applicationHistoryError: applicationProfileId ? undefined : "Set CAREER_PROFILE_ID to select a profile for application history.",
   });
 }
 

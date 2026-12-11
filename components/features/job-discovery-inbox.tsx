@@ -10,6 +10,10 @@ import type { JobStatus, NormalizedJob } from "@/lib/job-discovery/model";
 import { RecordVerificationModal } from "./record-verification-modal";
 import type { VerificationSubmission } from "./record-verification-modal";
 import { VerificationStatus } from "./verification-status";
+import { ApplicationReviewSchema, ApplicationSchema } from "@/lib/application-history/model";
+import { parseResumeDraftStore, RESUME_DRAFT_STORAGE_KEY } from "@/lib/resume/persistence";
+import { ApplicationHistory, RecordApplication } from "./application-history";
+import type { ApplicationMutation, SnapshotOption } from "./application-history";
 
 const sightingSchema = z.object({
     job: NormalizedJobSchema,
@@ -41,12 +45,15 @@ const responseSchema = z.object({
     matchReasons: z.array(z.string()),
     ambiguous: z.boolean(),
     assessment: AssessmentSchema.optional(),
+    applicationReview: ApplicationReviewSchema.optional(),
     sightings: z.array(sightingSchema).min(1),
   })),
+  applications: z.array(ApplicationSchema).optional(),
+  applicationHistoryError: z.string().optional(),
 });
 type Inbox = z.infer<typeof responseSchema>;
-type Tab = "new" | "saved" | "dismissed" | "possibly-closed";
-const tabs: Tab[] = ["new", "saved", "dismissed", "possibly-closed"];
+type Tab = "new" | "saved" | "dismissed" | "possibly-closed" | "applied";
+const tabs: Tab[] = ["new", "saved", "dismissed", "possibly-closed", "applied"];
 const button = "rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800";
 
 export function JobDiscoveryInbox() {
@@ -54,6 +61,9 @@ export function JobDiscoveryInbox() {
   const [tab, setTab] = useState<Tab>("new");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showApplied, setShowApplied] = useState(false);
+  const [snapshots, setSnapshots] = useState<SnapshotOption[]>([]);
+  const [snapshotError, setSnapshotError] = useState("");
   const [verificationModal, setVerificationModal] = useState<{ job: NormalizedJob; correctsEventId?: string } | null>(null);
 
   const request = useCallback(async (method: "GET" | "POST" | "PATCH", body?: object) => {
@@ -79,6 +89,18 @@ export function JobDiscoveryInbox() {
   }, []);
 
   useEffect(() => { void request("GET"); }, [request]);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(RESUME_DRAFT_STORAGE_KEY);
+      if (raw !== null) {
+        setSnapshots(parseResumeDraftStore(raw).store.snapshots.map((snapshot) => ({
+          id: snapshot.id, label: `${snapshot.draftName} · ${snapshot.submittedAt}`,
+        })));
+      }
+    } catch (failure) {
+      setSnapshotError(failure instanceof Error ? failure.message : "Could not read browser-local snapshots.");
+    }
+  }, []);
   const enabled = inbox?.sources.filter((source) => source.enabled) ?? [];
   const successfulDates = (inbox?.states ?? []).map((state) => state.lastSuccessfulAt).filter((value): value is string => Boolean(value)).sort();
   const failed = enabled.filter((source) => inbox?.states.find((state) => state.sourceId === source.id)?.error);
@@ -86,12 +108,30 @@ export function JobDiscoveryInbox() {
     const state = inbox?.states.find((item) => item.sourceId === source.id);
     return state?.lastSuccessfulAt && !state.error;
   });
-  const opportunities = (inbox?.opportunities ?? []).filter(({ sightings }) => sightings.some(({ job, match }) => {
+  const opportunities = (inbox?.opportunities ?? []).filter(({ sightings, applicationReview }) => {
+    if (tab === "applied") return false;
+    if (tab === "new" && !showApplied && applicationReview?.visibility === "SUPPRESSED") return false;
+    return sightings.some(({ job, match }) => {
     if (tab === "possibly-closed") return job.status === "possibly-closed";
     if (tab === "dismissed") return job.status === "dismissed" || (job.status !== "possibly-closed" && match.classification === "SKIP");
     if (match.classification === "SKIP") return false;
     return tab === "new" ? job.status === "new" || job.status === "reviewing" : job.status === "saved";
-  }));
+    });
+  });
+
+  async function mutateApplication(mutation: ApplicationMutation) {
+    const response = await fetch("/api/applications", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify(mutation), cache: "no-store",
+    });
+    const payload: unknown = await response.json();
+    if (!response.ok) {
+      const message = z.object({ error: z.string() }).safeParse(payload);
+      throw new Error(message.success ? message.data.error : `Request failed (${response.status}).`);
+    }
+    ApplicationSchema.parse(payload);
+    await request("GET");
+  }
 
   function setStatus(id: string, status: JobStatus) {
     void request("PATCH", { id, status });
@@ -157,6 +197,7 @@ export function JobDiscoveryInbox() {
       </button>
     </header>
     {error && <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
+    {inbox?.applicationHistoryError && <p role="alert" className="mt-4 text-sm">{inbox.applicationHistoryError}</p>}
     <div className="my-6 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       <p>Last successful source refresh: {successfulDates.length ? new Date(successfulDates[successfulDates.length - 1]!).toLocaleString() : "Never"}</p>
       <p className="mt-1">{enabled.length} enabled · {healthy.length} healthy · {failed.length} failed · {enabled.length - healthy.length - failed.length} not yet scanned</p>
@@ -170,12 +211,24 @@ export function JobDiscoveryInbox() {
         {item === "possibly-closed" ? "Possibly Closed" : item[0]?.toUpperCase() + item.slice(1)}
       </button>)}
     </nav>
+    {tab === "new" && <label className="mb-4 block text-sm"><input type="checkbox" checked={showApplied} onChange={(event) => setShowApplied(event.target.checked)} /> Show previously applied opportunities</label>}
+    {tab === "applied" && (inbox?.applicationHistoryError ? <p>{inbox.applicationHistoryError}</p> : <ApplicationHistory applications={inbox?.applications ?? []} snapshots={snapshots} snapshotError={snapshotError} onMutation={mutateApplication} />)}
+    {tab !== "applied" &&
     <div className="space-y-4">
       {opportunities.length === 0 && <p className="text-sm text-neutral-500">{inbox ? "No jobs in this view." : "Loading jobs…"}</p>}
       {opportunities.map((opportunity) => <article key={opportunity.id} className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
         <h2 className="text-lg font-semibold">{opportunity.sightings[0]!.job.title}</h2>
         <p>{opportunity.sightings[0]!.job.companyName}</p>
         {opportunity.ambiguous && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">Possible duplicate has conflicting or ambiguous evidence; not grouped.</p>}
+        {opportunity.applicationReview && opportunity.applicationReview.relation !== "NO_KNOWN_APPLICATION" && <div className="mt-2 text-sm">
+          <p>Application history: {opportunity.applicationReview.relation}{opportunity.applicationReview.visibility === "POSSIBLE_REPOST" ? " · POSSIBLE REPOST / REVIEW" : opportunity.applicationReview.visibility === "COVERAGE_UNKNOWN" ? " · Reappearance coverage unknown; review" : opportunity.applicationReview.visibility === "SUPPRESSED" ? " · Previously applied" : ""}</p>
+          {opportunity.applicationReview.reasons.map((reason) => <p key={reason}>{reason}</p>)}
+          {opportunity.applicationReview.applicationIds.map((id) => {
+            const application = inbox?.applications?.find((item) => item.id === id);
+            return application ? <p key={id}>Candidate: {application.opening.employerName} · {application.opening.title}{application.opening.location ? ` · ${application.opening.location}` : ""} · {id}</p> : null;
+          })}
+          {opportunity.applicationReview.applicationIds.length > 0 && <button className={button} type="button" onClick={() => setTab("applied")}>Review application history</button>}
+        </div>}
         {opportunity.sightings.length > 1 && <p className="mt-2 text-sm">Grouped {opportunity.sightings.length} sightings: {opportunity.matchReasons.join("; ")}. Status and Pull remain per sighting.</p>}
         {opportunity.assessment ? <AssessmentSummary assessment={opportunity.assessment} /> : <p className="mt-2 text-sm">Assessment unavailable; legacy results are shown below.</p>}
         {opportunity.sightings.length > 1 && opportunity.sightings.some(({ match }) => match.freshness.review === "CONFLICT") && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">At least one sighting has closure evidence; review all sources before applying.</p>}
@@ -219,6 +272,7 @@ export function JobDiscoveryInbox() {
           </li>)}</ul>
         </details>}
         <PullEditor job={job} busy={busy} onSave={(pull, pull_reason) => void request("PATCH", { id: job.id, pull, pull_reason })} />
+        {!inbox?.applicationHistoryError && <RecordApplication jobId={job.id} snapshots={snapshots} snapshotError={snapshotError} onMutation={mutateApplication} />}
         <div className="mt-4 flex flex-wrap gap-2">
           <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>
           {job.applyUrl !== job.sourceUrl && <a className={button} href={job.applyUrl} target="_blank" rel="noopener noreferrer">Application link</a>}
@@ -229,7 +283,7 @@ export function JobDiscoveryInbox() {
         </div>
         </section>)}
       </article>)}
-    </div>
+    </div>}
     {verificationModal && <RecordVerificationModal key={`${verificationModal.job.id}-${verificationModal.correctsEventId ?? "new"}`} job={verificationModal.job} correctsEventId={verificationModal.correctsEventId} isOpen onClose={() => setVerificationModal(null)} onSubmit={handleRecordVerification} />}
   </main>;
 }

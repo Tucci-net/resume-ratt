@@ -304,6 +304,57 @@ Refresh status and errors are shown per source, and users may save or dismiss
 jobs. Explicit exclusions are retained and displayed as suppressed rather
 than deleted.
 
+### Application history
+
+Set `CAREER_PROFILE_ID` explicitly to use application history; the development
+seed-profile fallback is not used for it. Each application is one manually
+recorded attempt with a stable ID and an immutable snapshot of the selected
+source sighting, including available employer, title, location, provider,
+board, posting, requisition, URLs and observation dates. It is not attached to
+the read-time opportunity ID. Multiple attempts may be recorded. Nothing is
+submitted to an employer.
+
+The append-only event history records started, submitted, explicit status,
+correction and retraction events. Occurrence time is optional and is never
+inferred from recording time. Corrections and retractions reference prior
+events; the visible status is derived from effective events. A started
+application is not assumed submitted. The Applied tab remains available when
+a posting disappears and supports recording status, corrections and
+retractions.
+
+Read-time matching compares source/board/posting identity and, where available,
+scoped requisitions and recognized detail URLs. ATS provider changes, changed or conflicting
+evidence and ambiguous groupings require review; employer and title alone do
+not prove an application. Different scoped requisitions at the same employer
+remain eligible. Successful refreshes preserve observed disappearance and
+reappearance transitions; failures record coverage gaps and do not mark a
+posting missing. A positive reappearance after submission is labeled possible
+repost. Incomplete history or unknown submission time remains visible for
+review. Although the review contract supports suppressing a proven exact
+submission with complete coverage and an inbox override, current source
+configuration can be changed outside the app and does not establish continuous
+monitoring. Consequently exact submissions without positive reappearance
+evidence have unknown coverage and are **not automatically suppressed**.
+Application history does not change fit assessment or blacklist employers.
+
+When recording an attempt, explicitly choose an existing browser-local résumé
+snapshot if desired. Only its ID, label and storage scope are linked; résumé
+content is not copied. The free-text target on a résumé snapshot does not link
+it automatically. A snapshot unavailable in the current browser is displayed
+as unresolved, not as evidence that no résumé was used.
+
+Applications are stored separately as versioned JSON in
+`.resume-ratt-data/applications/<profileId>.json`, or under
+`JOB_DISCOVERY_DIRECTORY` when configured. `GET /api/applications` returns
+the selected profile's versioned JSON for manual export in local development.
+Back up this data separately: the browser's global workspace backup does not
+include Job Discovery or application history. Browser-local résumé snapshots
+must also be backed up separately through that workspace backup. The profile ID
+is a local partition key, **not an authenticated user or security principal**.
+The job store remains shared and writes are serialized only within one running
+process; there is no multi-user authorization, interprocess locking, or
+enterprise-ready isolation.
+
 The inbox groups source sightings into opportunities at read time; it does not
 merge or delete the underlying records. Sightings group only when their stable
 employer IDs agree and they share either an explicit, case-sensitive requisition
