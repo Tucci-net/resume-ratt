@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { createResumeSnapshot } from "../lib/resume/lifecycle";
 import {
   createInitialResumeDraftStore,
@@ -19,6 +21,71 @@ import { CAREER_LIBRARY_STORAGE_KEY } from "../lib/career-library/persistence";
 const createdAt = "2026-01-02T03:04:05.000Z";
 
 describe("local workspace backup", () => {
+  it("round-trips native structured content and replaces an untouched starter", () => {
+    const raw = readFileSync(path.join(process.cwd(), "tests", "fixtures", "native-workspace-v1.json"), "utf8");
+    const before = JSON.parse(raw);
+    const imported = parseLocalWorkspaceBackup(raw);
+    const resume = imported.resumeDrafts.drafts[0]!.resume;
+    expect(resume.certifications[0]).toEqual({
+      id: "certification-internal-id", name: "", issuer: "", issueDate: "",
+      expirationDate: "", credentialId: "", credentialUrl: "",
+    });
+    expect(resume.experience[0]?.accomplishments).toEqual(["First achievement", "Second achievement"]);
+    expect(resume.education[0]?.fieldOfStudy).toBe("Computing");
+    expect(resume.projects[0]?.description).toBe("Description");
+    expect(resume.skills).toBe("TypeScript, testing\nAutomation");
+    const current = createInitialResumeDraftStore();
+    const plan = createLocalWorkspaceRestorePlan(
+      { version: 3, items: [], evidenceRecords: [], artifactReferences: [] },
+      current, imported, { careerLibraryRaw: null, resumeDraftsRaw: null },
+    );
+    const exported = JSON.parse(serializeLocalWorkspaceBackup(plan.careerLibrary, plan.resumeDrafts, before.exportedAt));
+    expect(exported).toEqual(before);
+    expect(JSON.parse(raw)).toEqual(before);
+  });
+
+  it("rejects unknown native fields and duplicate item IDs with actionable errors", () => {
+    const raw = readFileSync(path.join(process.cwd(), "tests", "fixtures", "native-workspace-v1.json"), "utf8");
+    const unknown = JSON.parse(raw);
+    unknown.data.resumeDrafts.drafts[0].resume.certifications[0].unsupported = "not silently discarded";
+    expect(() => parseLocalWorkspaceBackup(JSON.stringify(unknown))).toThrow(/unsupported/);
+    const duplicate = JSON.parse(raw);
+    duplicate.data.resumeDrafts.drafts[0].resume.certifications.push({ ...duplicate.data.resumeDrafts.drafts[0].resume.certifications[0] });
+    expect(() => parseLocalWorkspaceBackup(JSON.stringify(duplicate))).toThrow(/duplicate.*id/i);
+    const invalidActive = JSON.parse(raw);
+    invalidActive.data.resumeDrafts.activeDraftId = "missing";
+    expect(() => parseLocalWorkspaceBackup(JSON.stringify(invalidActive))).toThrow(/missing active draft/i);
+  });
+
+  it("preserves structured submitted snapshot content and rejects duplicate snapshot entry IDs", () => {
+    const raw = readFileSync(path.join(process.cwd(), "tests", "fixtures", "native-workspace-v1.json"), "utf8");
+    const imported = parseLocalWorkspaceBackup(raw);
+    const snapshot = createResumeSnapshot(imported.resumeDrafts.drafts[0]!, [], "example", createdAt, "snapshot-example");
+    const withSnapshot = { ...imported.resumeDrafts, snapshots: [snapshot] };
+    const exported = serializeLocalWorkspaceBackup(imported.careerLibrary, withSnapshot, createdAt);
+    const parsed = parseLocalWorkspaceBackup(exported);
+    expect(parsed.resumeDrafts.snapshots[0]?.content).toEqual(imported.resumeDrafts.drafts[0]?.resume);
+    expect(parsed.resumeDrafts.snapshots[0]?.sections).toEqual(snapshot.sections);
+    const invalid = JSON.parse(exported);
+    invalid.data.resumeDrafts.snapshots[0].content.certifications.push(
+      { ...invalid.data.resumeDrafts.snapshots[0].content.certifications[0] },
+    );
+    expect(() => parseLocalWorkspaceBackup(JSON.stringify(invalid))).toThrow(/duplicate.*id/i);
+  });
+
+  it("uses the established draft migration for version 1 native workspace data", () => {
+    const raw = readFileSync(path.join(process.cwd(), "tests", "fixtures", "native-workspace-v1.json"), "utf8");
+    const backup = JSON.parse(raw);
+    backup.data.resumeDrafts.version = 1;
+    delete backup.data.resumeDrafts.snapshots;
+    delete backup.data.resumeDrafts.drafts[0].revision;
+    delete backup.data.resumeDrafts.drafts[0].resume.careerLibraryReferences;
+    const imported = parseLocalWorkspaceBackup(JSON.stringify(backup));
+    expect(imported.resumeDrafts.version).toBe(4);
+    expect(imported.resumeDrafts.drafts[0]?.resume.certifications[0]?.name).toBe("");
+    expect(imported.resumeDrafts.drafts[0]?.resume.careerLibraryReferences).toEqual([]);
+  });
+
   it("exports all declared browser data without mutating its sources", () => {
     const careerLibrary: CareerLibraryStore = {
       version: 3,

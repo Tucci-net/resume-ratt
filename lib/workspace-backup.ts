@@ -56,6 +56,35 @@ export type ParsedLocalWorkspaceBackup = {
   resumeDrafts: ResumeDraftStore;
 };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertNoDroppedFields(original: unknown, parsed: unknown, path: string): void {
+  if (Array.isArray(original) && Array.isArray(parsed)) {
+    original.forEach((value, index) => assertNoDroppedFields(value, parsed[index], `${path}[${index}]`));
+  } else if (isRecord(original) && isRecord(parsed)) {
+    for (const [key, value] of Object.entries(original)) {
+      if (!Object.hasOwn(parsed, key)) {
+        throw new Error(`The workspace backup contains unsupported field "${path}.${key}".`);
+      }
+      assertNoDroppedFields(value, parsed[key], `${path}.${key}`);
+    }
+  }
+}
+
+function assertUniqueResumeEntryIds(
+  resume: { readonly [section in "experience" | "education" | "projects" | "certifications"]: readonly { readonly id: string }[] },
+  context: string,
+): void {
+  for (const section of ["experience", "education", "projects", "certifications"] as const) {
+    const ids = resume[section].map((entry) => entry.id);
+    if (new Set(ids).size !== ids.length) {
+      throw new Error(`${context} contains duplicate IDs in ${section}.`);
+    }
+  }
+}
+
 export type LocalWorkspaceRestoreBaseline = {
   careerLibraryRaw: string | null;
   resumeDraftsRaw: string | null;
@@ -154,6 +183,21 @@ export function parseLocalWorkspaceBackup(
   const resumeDrafts = parseResumeDraftStore(
     JSON.stringify(parsedEnvelope.data.data.resumeDrafts),
   );
+  const originalDrafts = parsedEnvelope.data.data.resumeDrafts;
+  assertNoDroppedFields(originalDrafts, resumeDrafts.store, "data.resumeDrafts");
+  assertNoDroppedFields(parsedEnvelope.data.data.careerLibrary, careerLibrary.store, "data.careerLibrary");
+  if (isRecord(originalDrafts) && originalDrafts.activeDraftId !== resumeDrafts.store.activeDraftId) {
+    throw new Error("The workspace backup references a missing active draft.");
+  }
+  for (const draft of resumeDrafts.store.drafts) {
+    assertUniqueResumeEntryIds(draft.resume, `Working Draft "${draft.id}"`);
+  }
+  for (const snapshot of resumeDrafts.store.snapshots) {
+    assertUniqueResumeEntryIds(snapshot.content, `Submitted Snapshot "${snapshot.id}"`);
+    if (new Set(snapshot.sections.map((section) => section.id)).size !== snapshot.sections.length) {
+      throw new Error(`Submitted Snapshot "${snapshot.id}" has duplicate section IDs.`);
+    }
+  }
   return {
     exportedAt: parsedEnvelope.data.exportedAt,
     warnings: [
@@ -214,8 +258,6 @@ export function createLocalWorkspaceRestorePlan(
   const replacesUntouchedStarter = isUntouchedStarterDraftStore(
     currentResumeDrafts,
     baseline.resumeDraftsRaw,
-  ) && imported.resumeDrafts.drafts.some(
-    (draft) => draft.id === currentResumeDrafts.activeDraftId,
   );
   const drafts = mergeById(
     replacesUntouchedStarter ? [] : currentResumeDrafts.drafts,
