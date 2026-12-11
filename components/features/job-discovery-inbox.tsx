@@ -8,15 +8,7 @@ import type { JobStatus, VerificationObservation, NormalizedJob } from "@/lib/jo
 import { RecordVerificationModal } from "./record-verification-modal";
 import { VerificationStatus } from "./verification-status";
 
-const responseSchema = z.object({
-  sources: z.array(ConfiguredJobSourceSchema),
-  states: z.array(z.object({
-    sourceId: z.string(),
-    lastAttemptAt: z.string(),
-    lastSuccessfulAt: z.string().optional(),
-    error: z.string().optional(),
-  })),
-  jobs: z.array(z.object({
+const sightingSchema = z.object({
     job: NormalizedJobSchema,
     match: z.object({
       classification: z.enum(["STRONG", "REVIEW", "STRETCH", "SKIP"]),
@@ -31,6 +23,20 @@ const responseSchema = z.object({
       gaps: z.array(z.string()),
       dismissReason: z.string().optional(),
     }),
+});
+const responseSchema = z.object({
+  sources: z.array(ConfiguredJobSourceSchema),
+  states: z.array(z.object({
+    sourceId: z.string(),
+    lastAttemptAt: z.string(),
+    lastSuccessfulAt: z.string().optional(),
+    error: z.string().optional(),
+  })),
+  opportunities: z.array(z.object({
+    id: z.string(),
+    matchReasons: z.array(z.string()),
+    ambiguous: z.boolean(),
+    sightings: z.array(sightingSchema).min(1),
   })),
 });
 type Inbox = z.infer<typeof responseSchema>;
@@ -75,12 +81,12 @@ export function JobDiscoveryInbox() {
     const state = inbox?.states.find((item) => item.sourceId === source.id);
     return state?.lastSuccessfulAt && !state.error;
   });
-  const jobs = (inbox?.jobs ?? []).filter(({ job, match }) => {
+  const opportunities = (inbox?.opportunities ?? []).filter(({ sightings }) => sightings.some(({ job, match }) => {
     if (tab === "possibly-closed") return job.status === "possibly-closed";
     if (tab === "dismissed") return job.status === "dismissed" || (job.status !== "possibly-closed" && match.classification === "SKIP");
     if (match.classification === "SKIP") return false;
     return tab === "new" ? job.status === "new" || job.status === "reviewing" : job.status === "saved";
-  });
+  }));
 
   function setStatus(id: string, status: JobStatus) {
     void request("PATCH", { id, status });
@@ -144,12 +150,19 @@ export function JobDiscoveryInbox() {
       </button>)}
     </nav>
     <div className="space-y-4">
-      {jobs.length === 0 && <p className="text-sm text-neutral-500">{inbox ? "No jobs in this view." : "Loading jobs…"}</p>}
-      {jobs.map(({ job, match }) => <article key={job.id} className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-        <div className="flex flex-wrap justify-between gap-3">
-          <div><h2 className="text-lg font-semibold">{job.title}</h2><p>{job.companyName}{job.location ? ` · ${job.location}` : ""}</p></div>
-          <span className="text-sm font-medium">Technical fit: {match.technical_fit}</span>
-        </div>
+      {opportunities.length === 0 && <p className="text-sm text-neutral-500">{inbox ? "No jobs in this view." : "Loading jobs…"}</p>}
+      {opportunities.map((opportunity) => <article key={opportunity.id} className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+        <h2 className="text-lg font-semibold">{opportunity.sightings[0]!.job.title}</h2>
+        <p>{opportunity.sightings[0]!.job.companyName}</p>
+        {opportunity.ambiguous && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">Possible duplicate has conflicting or ambiguous evidence; not grouped.</p>}
+        {opportunity.sightings.length > 1 && <p className="mt-2 text-sm">Grouped {opportunity.sightings.length} sightings: {opportunity.matchReasons.join("; ")}. Status and Pull remain per sighting.</p>}
+        {opportunity.sightings.length > 1 && opportunity.sightings.some(({ match }) => match.freshness.review === "CONFLICT") && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">At least one sighting has closure evidence; review all sources before applying.</p>}
+        {opportunity.sightings.map(({ job, match }) => <section key={job.id} aria-label={`Sighting ${job.sourceId}: ${job.sourceJobId}`} className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <p className="text-sm font-medium">Source: {job.sourceId} ({job.providerId}) · Job ID: {job.sourceJobId} · Status: {job.status}</p>
+        {job.requisitionId && <p className="text-sm">Requisition ID: {job.requisitionId}</p>}
+        <p className="text-sm">Title: {job.title}{job.location ? ` · ${job.location}` : ""}</p>
+        <p className="text-sm">Discovered: {job.discoveredAt}{job.firstPublishedAt ? ` · Published: ${job.firstPublishedAt}` : ""}{job.updatedAt ? ` · Updated: ${job.updatedAt}` : ""}</p>
+        <p className="text-sm font-medium">Technical fit: {match.technical_fit}</p>
         {match.dismissReason && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Suppressed: {match.dismissReason}</p>}
         <div className="mt-3 space-y-1 text-sm">
           <p>Seniority fit: {match.seniority_fit}</p>
@@ -166,14 +179,22 @@ export function JobDiscoveryInbox() {
         {match.reasons.length > 0 && <div className="mt-3 text-sm"><p className="font-medium">Why surfaced</p><ul>{match.reasons.map((reason) => <li key={reason}>✓ {reason}</li>)}</ul></div>}
         {match.gaps.length > 0 && <div className="mt-3 text-sm text-neutral-600 dark:text-neutral-400"><p className="font-medium">Review</p><ul>{match.gaps.map((gap) => <li key={gap}>△ {gap}</li>)}</ul></div>}
         <VerificationStatus job={job} manual={match.verified_open} freshness={match.freshness} />
+        {job.verificationHistory && job.verificationHistory.length > 0 && <details className="mt-2 text-sm">
+          <summary>Verification history ({job.verificationHistory.length})</summary>
+          <ul>{job.verificationHistory.map((event) => <li key={event.id} className="mt-1 break-all">
+            {event.recordedAt} · {event.observation} · <a className="underline" href={event.checkedUrl} target="_blank" rel="noopener noreferrer">{event.checkedUrl}</a>{event.userNotes ? ` · ${event.userNotes}` : ""}
+          </li>)}</ul>
+        </details>}
         <PullEditor job={job} busy={busy} onSave={(pull, pull_reason) => void request("PATCH", { id: job.id, pull, pull_reason })} />
         <div className="mt-4 flex flex-wrap gap-2">
           <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>
+          {job.applyUrl !== job.sourceUrl && <a className={button} href={job.applyUrl} target="_blank" rel="noopener noreferrer">Application link</a>}
           {(job.status === "saved" || job.status === "possibly-closed") && <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal(job)}>Record verification</button>}
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "saved")}>Save</button>}
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "dismissed")}>Dismiss</button>}
           {job.status === "dismissed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "new")}>Restore</button>}
         </div>
+        </section>)}
       </article>)}
     </div>
     {verificationModal && <RecordVerificationModal job={verificationModal} isOpen={Boolean(verificationModal)} onClose={() => setVerificationModal(null)} onSubmit={handleRecordVerification} />}

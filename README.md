@@ -297,6 +297,29 @@ Refresh status and errors are shown per source, and users may save or dismiss
 jobs. Explicit exclusions are retained and displayed as suppressed rather
 than deleted.
 
+The inbox groups source sightings into opportunities at read time; it does not
+merge or delete the underlying records. Sightings group only when their employer
+names match (ignoring case and whitespace) and they share either an explicit,
+case-sensitive employer `requisitionId` or the exact same job-detail URL. URL
+matching uses source or application URLs whose final path has a numeric-bearing
+identifier immediately after `job`, `jobs`, `position`, `positions`, `opening`,
+or `openings`. Lever hosted job URLs with UUIDs are recognized as well. Query
+strings and fragments are not discarded. Titles must agree ignoring case and
+whitespace; if both locations are present they
+must agree too. Conflicting requisitions, duplicate records from one source,
+or an ambiguous chain of identifiers remain separate and are flagged for
+review. Title, location, or a generic careers URL alone never groups jobs.
+
+Each grouped opportunity displays its individual source IDs, URLs, dates,
+freshness, verification history, status, and Pull. Decisions remain per sighting,
+so an opportunity with different statuses can appear in more than one tab.
+The most cautious sighting determines the freshness tier; the best-ranked sighting
+breaks ties within that tier. Grouping is recalculated
+on each request and is not a permanent opportunity ID or a manual merge. Existing
+Greenhouse and Lever adapters do not currently extract employer requisition IDs;
+cross-source matches depend on shared recognizable job-detail links until
+sources provide explicit IDs. No LinkedIn or Indeed adapters are included.
+
 Matching is a deliberately simple, explainable classification—not a validated
 fit score. It uses active titles, approved role-family labels, skills,
 responsibilities, and location preferences from the existing SearchProfile.

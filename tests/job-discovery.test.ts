@@ -6,7 +6,8 @@ import { GreenhouseAdapter } from "../lib/job-discovery/greenhouse";
 import { LeverAdapter } from "../lib/job-discovery/lever";
 import { JsonJobRepository } from "../lib/job-discovery/repository";
 import { JobDiscoveryService } from "../lib/job-discovery/service";
-import { compareJobsForReview, matchJob } from "../lib/job-discovery/matching";
+import { compareJobsForReview, compareOpportunitiesForReview, matchJob } from "../lib/job-discovery/matching";
+import { groupOpportunities } from "../lib/job-discovery/deduplication";
 import { NormalizedJobSchema } from "../lib/job-discovery/model";
 import { assessJobFreshness, deriveVerificationDisplayState } from "../lib/job-discovery/verification";
 import { SearchProfileSchema } from "../lib/search-intelligence/model";
@@ -90,6 +91,33 @@ describe("job discovery", () => {
     expect(await repo.get(job.id)).toMatchObject({ pull: 5, pull_reason: "Love the product" });
     await repo.setPull(job.id, null, null);
     expect(await repo.get(job.id)).not.toHaveProperty("pull");
+  });
+
+  it("keeps grouped sightings and their evidence independent through source refreshes", async () => {
+    const repo = await repository();
+    const first = { ...job, requisitionId: "REQ-42" };
+    const second = {
+      ...job, id: "lever-source:2", sourceId: "lever-source", sourceJobId: "2",
+      providerId: "lever" as const, requisitionId: "REQ-42",
+      sourceUrl: "https://other.example.com/jobs/2", applyUrl: "https://other.example.com/jobs/2",
+    };
+    await repo.successfulRefresh(source, [first], timestamp);
+    await repo.successfulRefresh(leverSource, [second], timestamp);
+    await repo.setPull(first.id, 5, "Belief in product");
+    await repo.setStatus(second.id, "saved");
+    await repo.appendVerificationEvent(second.id, "EXPLICITLY_CLOSED", second.sourceUrl, "Closed");
+    await repo.successfulRefresh(source, [], "2026-01-03T00:00:00Z");
+    await repo.failedRefresh(leverSource, "2026-01-04T00:00:00Z", "unavailable");
+    const groups = groupOpportunities(await repo.list());
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.sightings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first.id, status: "possibly-closed", pull: 5, lastSeenAt: timestamp }),
+      expect.objectContaining({ id: second.id, status: "saved", lastSeenAt: timestamp,
+        verificationHistory: [expect.objectContaining({ observation: "EXPLICITLY_CLOSED", checkedUrl: second.sourceUrl, userNotes: "Closed" })] }),
+    ]));
+    await repo.successfulRefresh(source, [first], "2026-01-05T00:00:00Z");
+    expect(await repo.get(first.id)).toMatchObject({ status: "new", pull: 5, requisitionId: "REQ-42" });
+    expect(await repo.get(second.id)).toMatchObject({ status: "saved", lastSeenAt: timestamp });
   });
 
   it("does not close jobs on failed or invalid refreshes, including partially failed Lever pagination", async () => {
@@ -192,6 +220,14 @@ describe("job discovery", () => {
       .map((item) => ({ job: item, match: matchJob(item, localProfile, now) }))
       .sort(compareJobsForReview);
     expect(ordered.map((item) => item.job.id)).toEqual(["current", "old", "closed"]);
+    const evaluated = (item: NormalizedJob) => ({ job: item, match: matchJob(item, localProfile, now) });
+    const currentItem = evaluated(current);
+    const oldItem = evaluated(old);
+    const closedItem = evaluated(closed);
+    expect(compareOpportunitiesForReview(
+      { sightings: [currentItem, closedItem] },
+      { sightings: [oldItem] },
+    )).toBeGreaterThan(0);
   });
 
   it.skipIf(process.env.RESUME_RATT_LIVE_LEVER !== "true")(
