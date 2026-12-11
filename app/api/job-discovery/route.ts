@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDefaultCareerProfileId } from "@/config/career-profile";
 import { loadSearchStrategy } from "@/lib/search-intelligence/service";
 import { compareJobsForReview, compareOpportunitiesForReview, matchJob } from "@/lib/job-discovery/matching";
+import { assessOpportunity } from "@/lib/job-discovery/assessment";
 import { groupOpportunities } from "@/lib/job-discovery/deduplication";
 import { EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
@@ -32,6 +33,7 @@ export async function GET() {
     id: opportunity.id,
     matchReasons: opportunity.matchReasons,
     ambiguous: opportunity.ambiguous,
+    assessment: assessOpportunity(opportunity.sightings, strategy.searchProfile),
     sightings: opportunity.sightings.map((job) => byId.get(job.id)!).sort(compareJobsForReview),
   })).sort((a, b) => compareOpportunitiesForReview(a, b) || a.id.localeCompare(b.id));
   return NextResponse.json({

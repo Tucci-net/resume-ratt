@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { ConfiguredJobSourceSchema, NormalizedJobSchema } from "@/lib/job-discovery/model";
+import { AssessmentSchema } from "@/lib/job-discovery/assessment";
+import type { Assessment } from "@/lib/job-discovery/assessment";
 import { activeVerificationEvents, EmployerVerificationSchema, JobFreshnessSchema } from "@/lib/job-discovery/verification";
 import type { JobStatus, NormalizedJob } from "@/lib/job-discovery/model";
 import { RecordVerificationModal } from "./record-verification-modal";
@@ -38,6 +40,7 @@ const responseSchema = z.object({
     id: z.string(),
     matchReasons: z.array(z.string()),
     ambiguous: z.boolean(),
+    assessment: AssessmentSchema.optional(),
     sightings: z.array(sightingSchema).min(1),
   })),
 });
@@ -174,6 +177,7 @@ export function JobDiscoveryInbox() {
         <p>{opportunity.sightings[0]!.job.companyName}</p>
         {opportunity.ambiguous && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">Possible duplicate has conflicting or ambiguous evidence; not grouped.</p>}
         {opportunity.sightings.length > 1 && <p className="mt-2 text-sm">Grouped {opportunity.sightings.length} sightings: {opportunity.matchReasons.join("; ")}. Status and Pull remain per sighting.</p>}
+        {opportunity.assessment ? <AssessmentSummary assessment={opportunity.assessment} /> : <p className="mt-2 text-sm">Assessment unavailable; legacy results are shown below.</p>}
         {opportunity.sightings.length > 1 && opportunity.sightings.some(({ match }) => match.freshness.review === "CONFLICT") && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">At least one sighting has closure evidence; review all sources before applying.</p>}
         {opportunity.sightings.map(({ job, match }) => <section key={job.id} aria-label={`Sighting ${job.sourceId}: ${job.sourceJobId}`} className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
         <p className="text-sm font-medium">Source: {job.sourceId} ({job.providerId}) · Job ID: {job.sourceJobId} · Status: {job.status}</p>
@@ -185,7 +189,7 @@ export function JobDiscoveryInbox() {
         {job.urlHistory?.map((entry, index) => <p className="text-sm break-all" key={`${entry.observedAt}-${index}`}>Previous URLs ({entry.observedAt}): <a className="underline" href={entry.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.sourceUrl}</a> · <a className="underline" href={entry.applyUrl} target="_blank" rel="noopener noreferrer">{entry.applyUrl}</a></p>)}
         <p className="text-sm">Title: {job.title}{job.location ? ` · ${job.location}` : ""}</p>
         <p className="text-sm">Discovered: {job.discoveredAt}{job.firstPublishedAt ? ` · Published: ${job.firstPublishedAt}` : ""}{job.updatedAt ? ` · Updated: ${job.updatedAt}` : ""}</p>
-        <p className="text-sm font-medium">Technical fit: {match.technical_fit}</p>
+        <p className="text-sm font-medium">Legacy classification: {match.classification} · Technical fit: {match.technical_fit}</p>
         {match.dismissReason && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Suppressed: {match.dismissReason}</p>}
         <div className="mt-3 space-y-1 text-sm">
           <p>Seniority fit: {match.seniority_fit}</p>
@@ -228,6 +232,32 @@ export function JobDiscoveryInbox() {
     </div>
     {verificationModal && <RecordVerificationModal key={`${verificationModal.job.id}-${verificationModal.correctsEventId ?? "new"}`} job={verificationModal.job} correctsEventId={verificationModal.correctsEventId} isOpen onClose={() => setVerificationModal(null)} onSubmit={handleRecordVerification} />}
   </main>;
+}
+
+function AssessmentSummary({ assessment }: { assessment: Assessment }) {
+  const results = [
+    ["Compensation constraint", assessment.constraints.compensation],
+    ["Attainability", assessment.attainability],
+    ["Title signal", assessment.attainability.signals.title],
+    ["Role-family signal", assessment.attainability.signals.roleFamily],
+    ["Skill signal", assessment.attainability.signals.skills],
+    ["Seniority signal", assessment.attainability.signals.seniority],
+    ["Location signal", assessment.attainability.signals.location],
+    ["Trajectory", assessment.trajectory],
+    ["Employer affinity", assessment.employerAffinity],
+    ["Lifestyle / access", assessment.lifestyleAccess],
+  ] as const;
+  return <details className="mt-3 rounded-md border border-neutral-200 p-3 text-sm dark:border-neutral-700">
+    <summary>Read-time assessment · Compensation: {assessment.constraints.compensation.state} · Attainability: {assessment.attainability.state}</summary>
+    <p className="mt-2">Legacy fit and ordering remain in use below. Signals do not establish qualifications.</p>
+    <dl>{results.map(([label, result]) => <div key={label} className="mt-2">
+      <dt className="font-medium">{label}: {result.state}</dt>
+      {result.reasons.map((reason) => <dd key={reason}>{reason}</dd>)}
+      {result.evidence.map((item, index) => <dd key={`${item.kind}-${item.id}-${index}`} className="break-all text-xs">
+        {item.kind}: {item.id} · {item.detail}{item.url && <> · <a className="underline" href={item.url} target="_blank" rel="noopener noreferrer">Source</a></>}
+      </dd>)}
+    </div>)}</dl>
+  </details>;
 }
 
 function RetractionEditor({ disabled, onRetract }: { disabled: boolean; onRetract: (reason: string) => Promise<void> }) {
