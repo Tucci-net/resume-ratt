@@ -116,6 +116,7 @@ export const NormalizedJobSchema = z.object({
   compensation: z.object({
     currency: z.string().trim().min(1),
     interval: z.string().trim().min(1),
+    basis: z.enum(["base", "total"]).optional(),
     minimum: z.number().nonnegative().optional(),
     maximum: z.number().nonnegative().optional(),
   }).optional(),

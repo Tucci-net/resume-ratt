@@ -387,6 +387,21 @@ preference; a nonlocal posting is not automatically proof of that requirement.
 Location detection is deliberately limited and does not calculate commute times.
 Employment type is shown when supplied by the source, otherwise unknown.
 
+The inbox also offers an independent read-time assessment beside the legacy
+fit result. It does not change ordering, status, Pull, or stored assessments.
+Its compensation constraint compares only explicitly full-time annual ranges
+against a user annual floor when currency and an explicitly supplied `basis`
+(`base` or `total`) agree. A range entirely below the floor is violated; a
+range starting at or above it is satisfied. Missing basis, employment context,
+incompatible or hourly intervals, and ranges spanning the floor remain unknown.
+Contradictory comparable ranges are shown as conflicting. The optional basis
+can be supplied in profile or search-preference compensation rules and in
+structured job compensation; current adapters do not supply a basis, so their
+compensation is unknown to this assessment unless explicit evidence is added.
+There is no hourly conversion. Title, role-family, skill, seniority and legacy
+location signals are not proof of qualifications. Trajectory, employer affinity
+and lifestyle/access are not assessed yet. Pull remains separate.
+
 ## Validation
 
 ```bash

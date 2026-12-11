@@ -51,6 +51,7 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
   await expect(page.getByText("1 enabled", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Refresh Jobs" }).click();
   await expect(page.getByRole("heading", { name: "Accountant" })).toBeVisible();
+  await expect(page.getByText("Assessment unavailable; legacy results are shown below.")).toBeVisible();
   await expect(page.getByText("Title matches: Accountant", { exact: false })).toBeVisible();
   await page.getByRole("combobox", { name: "Pull", exact: true }).selectOption("5");
   await page.getByLabel("Pull reason (optional)").fill("Love the product");
@@ -69,6 +70,10 @@ test("persists discovery status through the real API and a failed refresh", asyn
   test.skip(process.env.RESUME_RATT_E2E_PRODUCTION === "true", "Discovery is development-only.");
   await page.goto("/job-discovery");
   await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
+  await page.getByText("Read-time assessment", { exact: false }).click();
+  await expect(page.getByText("Compensation constraint: UNKNOWN")).toBeVisible();
+  await expect(page.getByText("Employer affinity: UNKNOWN")).toBeVisible();
+  await expect(page.getByText("Technical fit:", { exact: false })).toBeVisible();
   await expect(page.getByText("Board sighting is stale; refresh or recheck")).toBeVisible();
   await page.getByRole("combobox", { name: "Pull", exact: true }).selectOption("4");
   await page.getByLabel("Pull reason (optional)").fill("Local infrastructure");

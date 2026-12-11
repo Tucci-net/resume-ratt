@@ -69,6 +69,7 @@ export const SearchProfileSchema = z.object({
   }),
   compensationRules: z.object({
     currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+    basis: z.enum(["base", "total"]).optional(),
     minimumAnnual: z.number().finite().nonnegative().optional(),
     maximumAnnual: z.number().finite().nonnegative().optional(),
     notes: z.string().trim().optional(),
