@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDefaultCareerProfileId } from "@/config/career-profile";
 import { loadSearchStrategy } from "@/lib/search-intelligence/service";
-import { compareJobsForReview, matchJob } from "@/lib/job-discovery/matching";
+import { compareJobsForReview, compareOpportunitiesForReview, matchJob } from "@/lib/job-discovery/matching";
+import { groupOpportunities } from "@/lib/job-discovery/deduplication";
 import { JobStatusSchema, NormalizedJobSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
 import { loadConfiguredSources } from "@/lib/job-discovery/sources";
@@ -25,10 +26,19 @@ export async function GET() {
     loadSearchStrategy(profileId),
   ]);
   const now = new Date();
+  const evaluated = jobs.map((job) => ({ job, match: matchJob(job, strategy.searchProfile, now) })).sort(compareJobsForReview);
+  const byId = new Map(evaluated.map((item) => [item.job.id, item]));
+  const opportunities = groupOpportunities(jobs).map((opportunity) => ({
+    id: opportunity.id,
+    matchReasons: opportunity.matchReasons,
+    ambiguous: opportunity.ambiguous,
+    sightings: opportunity.sightings.map((job) => byId.get(job.id)!).sort(compareJobsForReview),
+  })).sort((a, b) => compareOpportunitiesForReview(a, b) || a.id.localeCompare(b.id));
   return NextResponse.json({
     sources,
     states,
-    jobs: jobs.map((job) => ({ job, match: matchJob(job, strategy.searchProfile, now) })).sort(compareJobsForReview),
+    jobs: evaluated,
+    opportunities,
   });
 }
 

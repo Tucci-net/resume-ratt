@@ -123,8 +123,9 @@ export function matchJob(job: NormalizedJob, profile: SearchProfile, now: Date =
   };
 }
 
+const freshnessOrder = { CURRENT_MANUAL: 0, RECENT_SOURCE: 1, RECHECK: 2, CONFLICT: 3 };
+
 export function compareJobsForReview(a: { job: NormalizedJob; match: JobMatch }, b: { job: NormalizedJob; match: JobMatch }): number {
-  const freshnessOrder = { CURRENT_MANUAL: 0, RECENT_SOURCE: 1, RECHECK: 2, CONFLICT: 3 };
   const locationOrder = { PREFERRED: 0, NEARBY: 1, REMOTE_REVIEW: 2, UNKNOWN: 2, NONLOCAL_REVIEW: 3 };
   const pullOrder = (pull: number | undefined) => pull === undefined ? 3 : pull <= 2 ? 6 - pull : 5 - pull;
   const technicalOrder = { STRONG: 0, REVIEW: 1, STRETCH: 2 };
@@ -133,4 +134,14 @@ export function compareJobsForReview(a: { job: NormalizedJob; match: JobMatch },
     pullOrder(a.job.pull) - pullOrder(b.job.pull) ||
     locationOrder[a.match.location_fit] - locationOrder[b.match.location_fit] ||
     technicalOrder[a.match.technical_fit] - technicalOrder[b.match.technical_fit];
+}
+
+export function compareOpportunitiesForReview(
+  a: { sightings: Array<{ job: NormalizedJob; match: JobMatch }> },
+  b: { sightings: Array<{ job: NormalizedJob; match: JobMatch }> },
+): number {
+  const worstFreshness = (sightings: typeof a.sightings) =>
+    Math.max(...sightings.map((item) => freshnessOrder[item.match.freshness.review]));
+  return worstFreshness(a.sightings) - worstFreshness(b.sightings) ||
+    compareJobsForReview(a.sightings[0]!, b.sightings[0]!);
 }

@@ -62,6 +62,7 @@ export const NormalizedJobSchema = z.object({
   providerId: ConfiguredJobSourceSchema.shape.providerId,
   sourceId: id,
   sourceJobId: z.string().min(1),
+  requisitionId: z.string().trim().min(1).optional(),
   sourceUrl: httpsUrl,
   applyUrl: httpsUrl,
   firstPublishedAt: z.string().datetime({ offset: true }).optional(),

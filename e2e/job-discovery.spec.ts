@@ -24,7 +24,8 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
           sourceId: "sample", lastAttemptAt: "2026-01-02T00:00:00Z",
           lastSuccessfulAt: "2026-01-02T00:00:00Z",
         }] : [],
-        jobs: refreshed ? [{
+        opportunities: refreshed ? [{
+          id: "sample:1", matchReasons: [], ambiguous: false, sightings: [{
           job: {
             id: "sample:1", companyName: "Example", title: "Accountant",
             providerId: "greenhouse", sourceId: "sample", sourceJobId: "1",
@@ -40,6 +41,7 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
             verified_open: "NOT_VERIFIED", freshness: { source: "STALE", review: "RECHECK" },
             reasons: ["Title matches: Accountant"], gaps: [],
           },
+          }],
         }] : [],
       },
     });

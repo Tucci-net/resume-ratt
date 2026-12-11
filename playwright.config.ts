@@ -59,6 +59,23 @@ writeFileSync(
       sourceUrl: "https://example.com/job", applyUrl: "https://example.com/job",
       discoveredAt: "2026-01-02T00:00:00Z", lastSeenAt: "2026-01-02T00:00:00Z",
       status: "new",
+    }, {
+      id: "duplicate-a:123", companyName: "Example", title: "Duplicate Test Engineer",
+      providerId: "greenhouse", sourceId: "duplicate-a", sourceJobId: "123",
+      sourceUrl: "https://example.com/jobs/123", applyUrl: "https://example.com/jobs/123",
+      discoveredAt: "2026-01-02T00:00:00Z", lastSeenAt: "2026-01-02T00:00:00Z",
+      status: "dismissed",
+    }, {
+      id: "duplicate-b:456", companyName: "Example", title: "Duplicate Test Engineer",
+      providerId: "lever", sourceId: "duplicate-b", sourceJobId: "456",
+      sourceUrl: "https://other.example.com/jobs/456", applyUrl: "https://example.com/jobs/123",
+      discoveredAt: "2026-01-03T00:00:00Z", lastSeenAt: "2026-01-03T00:00:00Z",
+      status: "dismissed",
+      verificationHistory: [{
+        id: "00000000-0000-4000-8000-000000000001", jobId: "duplicate-b:456",
+        recordedAt: "2026-01-04T00:00:00Z", observation: "AMBIGUOUS",
+        checkedUrl: "https://other.example.com/jobs/456", userNotes: "Review source",
+      }],
     }],
   }),
 );
