@@ -2,6 +2,49 @@
 
 Resume Ratt provides an editable career profile and a resume editor with a
 live preview and browser-based printing.
+
+## DOGFOOD QUICKSTART
+
+1. Install Node.js and pnpm; this setup was verified with Node.js 26.13.1 and
+   pnpm 11.13.1. From the repository root, run `pnpm install` if dependencies
+   are not already installed.
+2. In PowerShell, from the repository root, start the app with:
+
+   ```powershell
+   $env:CAREER_PROFILE_ID='profile-tanner'; $env:JOB_DISCOVERY_SOURCES_FILE='profiles\profile-tanner-job-sources.yaml'; pnpm dev
+   ```
+
+   This explicitly selects Tanner's profile for application history and the
+   existing one-board source configuration. No sign-in or database secrets are
+   needed for this local workflow.
+3. Open [Job Discovery](http://localhost:3000/job-discovery). If port 3000 is
+   occupied, use the local URL printed in the terminal. Click **Refresh Jobs**
+   to contact the enabled board; the inbox may initially be empty.
+4. Open **Applied** in the inbox to see application history. Use **Record
+   application attempt** on a sighting to record an attempt; this does not
+   submit an application.
+5. To stop the app, press **Ctrl+C** in the terminal running it.
+
+## TOMORROW HANDOFF
+
+**Done:** freshness, reversible read-time deduplication, employer-source
+verification, read-time multidimensional assessment, profile-scoped manual
+application tracking, and the Applied/history view.
+
+**Known limitations:**
+- Submitted jobs are not automatically suppressed because reliable
+  reappearance coverage is not yet available.
+- The global workspace backup excludes application history. With the selected
+  profile's server running, open `/api/applications` on its local URL and save
+  the JSON separately. Browser-local résumé snapshots need their own workspace
+  backup.
+- Profile IDs partition local data; they are not authentication or security.
+  The job store remains shared.
+- Discovery supports configured public Greenhouse and Lever boards; Ashby is
+  not implemented. Verification and application recording are manual.
+- Full lint has the pre-existing `no-explicit-any` failure in
+  `tests/job-discovery.test.ts`; targeted lint passes.
+
 ## Project status
 
 **Current milestone: Phase 1 acceptance and evidence foundation**
@@ -167,9 +210,9 @@ Prisma Client is generated during install. To generate it manually:
 pnpm exec prisma generate
 ```
 
-GitHub authentication and database-backed features require values from
-`.env.example`. The resume editor itself can be used without signing in or
-configuring a database.
+GitHub authentication and database-backed features require their GitHub,
+Auth.js, and database environment configuration. The resume editor itself can
+be used without signing in or configuring a database.
 
 ## Career profiles
 
