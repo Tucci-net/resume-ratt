@@ -1,0 +1,60 @@
+{
+  "format": "resume-ratt-local-workspace",
+  "version": 1,
+  "exportedAt": "2026-01-02T03:04:05.000Z",
+  "warnings": [],
+  "scope": {
+    "includes": ["career-library", "evidence-records", "wording-variants", "artifact-references", "working-drafts", "submitted-snapshots"],
+    "excludes": ["career-profile", "search-preferences", "job-discovery", "uploaded-font-files", "credentials"]
+  },
+  "data": {
+    "careerLibrary": { "version": 3, "items": [], "evidenceRecords": [], "artifactReferences": [] },
+    "resumeDrafts": {
+      "version": 4,
+      "activeDraftId": "draft-example",
+      "drafts": [{
+        "id": "draft-example",
+        "name": "Example draft",
+        "updatedAt": "2026-01-02T03:04:05.000Z",
+        "revision": 3,
+        "resume": {
+          "name": "Morgan Lee",
+          "headline": "Engineer",
+          "email": "morgan@example.test",
+          "phone": "",
+          "location": "Portland",
+          "website": "",
+          "summary": "Builds systems.",
+          "experience": [{
+            "id": "experience-id", "employer": "Example", "jobTitle": "Engineer",
+            "location": "Remote", "startDate": "2020", "endDate": "", "currentRole": true,
+            "accomplishments": ["First achievement", "Second achievement"]
+          }],
+          "education": [{
+            "id": "education-id", "institution": "Example University", "degree": "BS",
+            "fieldOfStudy": "Computing", "location": "Portland", "startDate": "2015",
+            "endDate": "2019", "currentlyEnrolled": false, "gpa": "3.8", "honors": "Honors"
+          }],
+          "projects": [{
+            "id": "project-id", "name": "Example project", "subtitle": "Tool",
+            "startDate": "", "endDate": "", "url": "https://example.test",
+            "description": "Description", "accomplishments": ["One", "Two"]
+          }],
+          "skills": "TypeScript, testing\nAutomation",
+          "certifications": [{
+            "id": "certification-internal-id", "name": "", "issuer": "",
+            "issueDate": "", "expirationDate": "", "credentialId": "", "credentialUrl": ""
+          }],
+          "careerLibraryReferences": []
+        },
+        "design": { "fontFamily": "roboto", "bodyFontSize": 11, "headingScale": 2.2, "lineHeight": 1.5, "sectionSpacing": 20 },
+        "sections": [
+          { "id": "projects", "visible": true }, { "id": "summary", "visible": true },
+          { "id": "skills", "visible": true }, { "id": "experience", "visible": true },
+          { "id": "certifications", "visible": false }, { "id": "education", "visible": true }
+        ]
+      }],
+      "snapshots": []
+    }
+  }
+}

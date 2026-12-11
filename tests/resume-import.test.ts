@@ -117,4 +117,15 @@ TypeScript, Testing`);
       "must include summary",
     );
   });
+
+  it("does not flatten native structured exports into heuristic candidates", () => {
+    expect(() => parseResumeJson(JSON.stringify({
+      format: "resume-ratt-resume", version: 1,
+      content: { certifications: [{ id: "internal-id", name: "" }] },
+    }))).toThrow(/native/i);
+    expect(() => parseResumeJson(JSON.stringify({
+      format: "resume-ratt-local-workspace", version: 1,
+      content: { certifications: [{ id: "internal-id", name: "" }] },
+    }))).toThrow(/workspace/i);
+  });
 });

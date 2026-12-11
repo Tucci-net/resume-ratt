@@ -127,7 +127,9 @@ include Saved Job → Tailored Draft functionality.
   stale edits rather than overwriting newer changes.
 - **Import Resume** accepts pasted plain text, Markdown, and JSON. Recognized
   sections are shown in a review step where items can be edited, selected, or
-  rejected before approval saves them to the Career Library.
+  rejected before approval saves them to the Career Library. A native Local
+  Workspace Backup is routed to its structured, merge-only restore preview
+  instead of being interpreted as résumé text.
 - Restricted JSON résumé evidence is unchecked by default in that review step
   and is saved only when explicitly selected.
 - Working Drafts save in Resume Ratt's local draft store with a persisted
@@ -137,8 +139,8 @@ include Saved Job → Tailored Draft functionality.
   section ordering and links, and intentionally omits Career Library IDs,
   evidence references, and revision metadata.
 - Resume JSON is presentation-only; the résumé JSON importer does not accept
-  Resume Ratt's own JSON export. Markdown is the supported reviewed import
-  path.
+  Resume Ratt's own presentation JSON export. Use a Local Workspace Backup for
+  structured workspace restoration or Markdown for reviewed text import.
 - Markdown Resume exports can be loaded by **Import Resume**, reviewed, and
   approved back into the Career Library and Working Draft. Conventional section
   headings, contact details, and structured entry fields are reconstructed.
@@ -157,7 +159,9 @@ include Saved Job → Tailored Draft functionality.
   failures are rolled back where possible. Career Profile, Search Preferences,
   Job Discovery data, credentials, and session-only uploaded font files are
   excluded. Browser-local storage remains same-browser and cross-tab writes
-  are not transactional.
+  are not transactional. Unsupported archive fields and duplicate résumé-entry
+  IDs are rejected; an unavailable uploaded font falls back to Inter with a
+  warning. Existing conflicting IDs are retained rather than overwritten.
 - PDF files are generated directly from resume presentation data with
   selectable text, Letter page dimensions, fixed margins, no app chrome, and
   fixed PDF metadata dates. PDF export does not use browser printing.

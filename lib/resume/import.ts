@@ -79,6 +79,16 @@ export function parseResumeMarkdown(input: string): ResumeImportCandidate[] {
   return contact ? [contact, ...candidates] : candidates;
 }
 
+export function isNativeWorkspaceBackup(input: string): boolean {
+  try {
+    const value: unknown = JSON.parse(input);
+    return isRecord(value) && value.format === "resume-ratt-local-workspace";
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
+
 export function parseResumeJson(input: string): ResumeImportCandidate[] {
   let value: unknown;
   try {
@@ -89,6 +99,12 @@ export function parseResumeJson(input: string): ResumeImportCandidate[] {
 
   if (!isRecord(value)) {
     throw new Error("The résumé JSON must contain an object.");
+  }
+  if (value.format === "resume-ratt-local-workspace") {
+    throw new Error("This is a native workspace backup. Use Import Local Workspace Backup to restore it.");
+  }
+  if (value.format === "resume-ratt-resume") {
+    throw new Error("Native résumé presentation JSON cannot be imported as reviewed text. Use a Local Workspace Backup to restore the complete workspace.");
   }
 const resumeValue =
   Object.hasOwn(value, "content") && isRecord(value.content)

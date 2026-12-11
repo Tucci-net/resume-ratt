@@ -21,6 +21,7 @@ import {
 import { proposeCareerLibraryVariant } from "@/lib/resume/lifecycle";
 import { splitResumeItems } from "@/lib/resume/format";
 import {
+  isNativeWorkspaceBackup,
   parseResumeJson,
   parseResumeMarkdown,
   parseResumeText,
@@ -81,11 +82,13 @@ export function CareerLibraryPanel({
   setResume,
   draftId,
   careerLibrary,
+  onWorkspaceImport,
 }: {
   resume: ResumeContent;
   setResume: Dispatch<SetStateAction<ResumeContent>>;
   draftId: string;
   careerLibrary: ReturnType<typeof useCareerLibrary>;
+  onWorkspaceImport: (contents: string) => void;
 }) {
   const {
     items,
@@ -559,6 +562,15 @@ export function CareerLibraryPanel({
   function parseResumeImport(contents = resumeImportText, filename = "") {
     try {
       const lowerName = filename.toLowerCase();
+      if (isNativeWorkspaceBackup(contents)) {
+        onWorkspaceImport(contents);
+        setResumeImportCandidates([]);
+        setSelectedImportIds([]);
+        setResumeImportError("");
+        setIsResumeImportOpen(false);
+        setNotice("Native workspace backup is ready to review in Local Workspace Backup above.");
+        return;
+      }
       const candidates = lowerName.endsWith(".json") ||
         contents.trimStart().startsWith("{")
         ? parseResumeJson(contents)

@@ -1037,6 +1037,39 @@ test("exports a read-only local workspace backup with career data and snapshots"
   });
 });
 
+test("routes native workspace import to a structured restore without flattening IDs", async ({ page }) => {
+  const library = await openCareerLibrary(page);
+  await library.getByRole("button", { name: "Import Resume" }).click();
+  const raw = await readFile("tests/fixtures/native-workspace-v1.json", "utf8");
+  const future = JSON.parse(raw);
+  future.version = 2;
+  await library.getByLabel("Résumé text to import").fill(JSON.stringify(future));
+  await library.getByRole("button", { name: "Review pasted text" }).click();
+  await expect(library.getByRole("alert")).toContainText('unsupported version "2"');
+  await expect(page.getByRole("region", { name: "Restore Preview" })).toHaveCount(0);
+  await library.getByLabel("Résumé text to import").fill(raw);
+  await library.getByRole("button", { name: "Review pasted text" }).click();
+  const preview = page.getByRole("region", { name: "Restore Preview" });
+  await expect(preview).toContainText("1 Working Drafts");
+  await preview.getByRole("button", { name: "Apply merge-only restore" }).click();
+  await expect(page.getByLabel("Full name")).toHaveValue("Morgan Lee");
+  await expect(page.getByRole("textbox", { name: "Skills Use commas or new lines between skills." })).toHaveValue("TypeScript, testing\nAutomation");
+  await page.getByRole("button", { name: /Certification 1/ }).click();
+  await expect(page.getByLabel("Certification name")).toHaveValue("");
+  await expect(page.getByLabel("Issuing organization")).toHaveValue("");
+  await expect(page.getByLabel("Issue date", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Credential ID (optional)")).toHaveValue("");
+  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem("resume-ratt:drafts")!));
+  expect(persisted.activeDraftId).toBe("draft-example");
+  expect(persisted.drafts[0].resume.certifications[0].id).toBe("certification-internal-id");
+  expect(persisted.drafts[0].resume.experience[0].accomplishments).toEqual(["First achievement", "Second achievement"]);
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export Local Workspace Backup" }).click();
+  const download = await downloadPromise;
+  const exported = JSON.parse(await readFile((await download.path())!, "utf8"));
+  expect(exported.data).toEqual(JSON.parse(raw).data);
+});
+
 async function openCareerLibrary(
   page: import("@playwright/test").Page,
 ) {

@@ -335,22 +335,7 @@ export function ResumeBuilder() {
     if (!file) return;
 
     try {
-      if (recoveryRequired || careerLibrary.recoveryRequired) {
-        throw new Error(
-          "Restore is unavailable while current saved data needs recovery. Existing browser data was preserved.",
-        );
-      }
-      const imported = parseLocalWorkspaceBackup(await file.text());
-      const current = readLocalWorkspaceForRestore(window.localStorage);
-      setRestorePlan(
-        createLocalWorkspaceRestorePlan(
-          current.careerLibrary,
-          current.resumeDrafts,
-          imported,
-          current.baseline,
-        ),
-      );
-      setRestoreError("");
+      prepareLocalWorkspaceRestore(await file.text());
     } catch (error) {
       setRestoreError(
         error instanceof Error
@@ -358,6 +343,21 @@ export function ResumeBuilder() {
           : "The workspace backup could not be validated.",
       );
     }
+  }
+
+  function prepareLocalWorkspaceRestore(contents: string) {
+    setRestorePlan(null);
+    if (recoveryRequired || careerLibrary.recoveryRequired || !isLoaded || !careerLibrary.isLoaded) {
+      throw new Error(
+        "Restore is unavailable while saved data is loading or needs recovery. Existing browser data was preserved.",
+      );
+    }
+    const imported = parseLocalWorkspaceBackup(contents);
+    const current = readLocalWorkspaceForRestore(window.localStorage);
+    setRestorePlan(createLocalWorkspaceRestorePlan(
+      current.careerLibrary, current.resumeDrafts, imported, current.baseline,
+    ));
+    setRestoreError("");
   }
 
   function applyWorkspaceRestore() {
@@ -1046,6 +1046,7 @@ export function ResumeBuilder() {
             setResume={setResume}
             draftId={activeDraft.id}
             careerLibrary={careerLibrary}
+            onWorkspaceImport={prepareLocalWorkspaceRestore}
           />
         </section>
 
