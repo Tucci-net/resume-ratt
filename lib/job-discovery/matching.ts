@@ -1,6 +1,7 @@
 import type { SearchProfile } from "../search-intelligence/model";
 import type { NormalizedJob } from "./model";
-import { deriveVerificationDisplayState } from "./verification";
+import { assessJobFreshness, deriveVerificationDisplayState } from "./verification";
+import type { JobFreshness } from "./verification";
 
 export type JobMatch = {
   classification: "STRONG" | "REVIEW" | "STRETCH" | "SKIP";
@@ -10,6 +11,7 @@ export type JobMatch = {
   compensation_fit: string;
   employment_type: string | null;
   verified_open: ReturnType<typeof deriveVerificationDisplayState>["displayState"];
+  freshness: JobFreshness;
   reasons: string[];
   gaps: string[];
   dismissReason?: string;
@@ -52,7 +54,7 @@ export function locationFit(job: NormalizedJob, profile: SearchProfile): JobMatc
   return "UNKNOWN";
 }
 
-export function matchJob(job: NormalizedJob, profile: SearchProfile): JobMatch {
+export function matchJob(job: NormalizedJob, profile: SearchProfile, now: Date = new Date()): JobMatch {
   const reasons: string[] = [];
   const gaps: string[] = [];
   const text = `${job.title} ${job.description ?? ""}`;
@@ -113,7 +115,8 @@ export function matchJob(job: NormalizedJob, profile: SearchProfile): JobMatch {
     location_fit: locationFit(job, profile),
     compensation_fit: salaryConflict ? "Below minimum" : salaryComparable ? "Range reaches minimum; review" : "Unknown",
     employment_type: job.employment_type ?? null,
-    verified_open: deriveVerificationDisplayState(job).displayState,
+    verified_open: deriveVerificationDisplayState(job, now).displayState,
+    freshness: assessJobFreshness(job, now),
     reasons,
     gaps,
     dismissReason,
@@ -121,10 +124,12 @@ export function matchJob(job: NormalizedJob, profile: SearchProfile): JobMatch {
 }
 
 export function compareJobsForReview(a: { job: NormalizedJob; match: JobMatch }, b: { job: NormalizedJob; match: JobMatch }): number {
+  const freshnessOrder = { CURRENT_MANUAL: 0, RECENT_SOURCE: 1, RECHECK: 2, CONFLICT: 3 };
   const locationOrder = { PREFERRED: 0, NEARBY: 1, REMOTE_REVIEW: 2, UNKNOWN: 2, NONLOCAL_REVIEW: 3 };
   const pullOrder = (pull: number | undefined) => pull === undefined ? 3 : pull <= 2 ? 6 - pull : 5 - pull;
   const technicalOrder = { STRONG: 0, REVIEW: 1, STRETCH: 2 };
-  return Number(a.match.location_fit === "NONLOCAL_REVIEW") - Number(b.match.location_fit === "NONLOCAL_REVIEW") ||
+  return freshnessOrder[a.match.freshness.review] - freshnessOrder[b.match.freshness.review] ||
+    Number(a.match.location_fit === "NONLOCAL_REVIEW") - Number(b.match.location_fit === "NONLOCAL_REVIEW") ||
     pullOrder(a.job.pull) - pullOrder(b.job.pull) ||
     locationOrder[a.match.location_fit] - locationOrder[b.match.location_fit] ||
     technicalOrder[a.match.technical_fit] - technicalOrder[b.match.technical_fit];

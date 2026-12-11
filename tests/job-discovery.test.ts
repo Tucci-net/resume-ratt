@@ -8,7 +8,7 @@ import { JsonJobRepository } from "../lib/job-discovery/repository";
 import { JobDiscoveryService } from "../lib/job-discovery/service";
 import { compareJobsForReview, matchJob } from "../lib/job-discovery/matching";
 import { NormalizedJobSchema } from "../lib/job-discovery/model";
-import { deriveVerificationDisplayState } from "../lib/job-discovery/verification";
+import { assessJobFreshness, deriveVerificationDisplayState } from "../lib/job-discovery/verification";
 import { SearchProfileSchema } from "../lib/search-intelligence/model";
 import type { ConfiguredJobSource, NormalizedJob } from "../lib/job-discovery/model";
 
@@ -178,6 +178,20 @@ describe("job discovery", () => {
       employment_type: "Full-time", verified_open: "NOT_VERIFIED",
       seniority_fit: "Unknown", compensation_fit: "Unknown",
     });
+    const now = new Date("2026-01-03T00:00:00Z");
+    const old = { ...job, id: "old", pull: 5, lastSeenAt: "2025-12-01T00:00:00Z" };
+    const current = { ...job, id: "current", pull: 0 };
+    const closed = {
+      ...job, id: "closed", pull: 5,
+      verificationHistory: [{
+        id: "00000000-0000-4000-8000-000000000001", jobId: "closed",
+        recordedAt: timestamp, observation: "EXPLICITLY_CLOSED" as const, checkedUrl: job.sourceUrl,
+      }],
+    };
+    const ordered = [closed, old, current]
+      .map((item) => ({ job: item, match: matchJob(item, localProfile, now) }))
+      .sort(compareJobsForReview);
+    expect(ordered.map((item) => item.job.id)).toEqual(["current", "old", "closed"]);
   });
 
   it.skipIf(process.env.RESUME_RATT_LIVE_LEVER !== "true")(
@@ -193,6 +207,64 @@ describe("job discovery", () => {
   );
 
   describe("job verification", () => {
+    it("expires open checks and source sightings at eight days without claiming closure", () => {
+      const observed = {
+        ...job,
+        verificationHistory: [{
+          id: "00000000-0000-4000-8000-000000000001",
+          jobId: job.id,
+          recordedAt: timestamp,
+          observation: "ACTIVE_APPLICATION_PATH" as const,
+          checkedUrl: job.sourceUrl,
+        }],
+      };
+      const before = new Date("2026-01-09T23:59:59.999Z");
+      const boundary = new Date("2026-01-10T00:00:00.000Z");
+      expect(deriveVerificationDisplayState(observed, before).displayState).toBe("MANUALLY_VERIFIED_OPEN");
+      expect(assessJobFreshness(observed, before)).toEqual({ source: "RECENT", review: "CURRENT_MANUAL" });
+      expect(deriveVerificationDisplayState(observed, boundary).displayState).toBe("OPEN_CHECK_STALE");
+      expect(assessJobFreshness(observed, boundary)).toEqual({ source: "STALE", review: "RECHECK" });
+      expect(assessJobFreshness({ ...job }, boundary)).toEqual({ source: "STALE", review: "RECHECK" });
+      expect(assessJobFreshness({ ...observed, lastSeenAt: boundary.toISOString() }, boundary))
+        .toEqual({ source: "RECENT", review: "RECHECK" });
+      expect(assessJobFreshness({ ...job, lastSeenAt: "2026-01-11T00:00:00Z" }, boundary)).toEqual({ source: "FUTURE", review: "RECHECK" });
+      expect(deriveVerificationDisplayState(observed, new Date("2026-01-01T00:00:00Z")).displayState).toBe("CHECK_IN_FUTURE");
+    });
+
+    it("separates recent board sightings, manual evidence, and conflicting closure evidence", () => {
+      const now = new Date("2026-01-03T00:00:00Z");
+      const event = {
+        id: "00000000-0000-4000-8000-000000000001",
+        jobId: job.id,
+        recordedAt: timestamp,
+        observation: "ACTIVE_APPLICATION_PATH" as const,
+        checkedUrl: job.sourceUrl,
+      };
+      expect(assessJobFreshness(job, now)).toEqual({ source: "RECENT", review: "RECENT_SOURCE" });
+      expect(assessJobFreshness({ ...job, verificationHistory: [event] }, now).review).toBe("CURRENT_MANUAL");
+      expect(assessJobFreshness({ ...job, status: "possibly-closed", verificationHistory: [event] }, now))
+        .toEqual({ source: "MISSING", review: "CONFLICT" });
+      expect(assessJobFreshness({ ...job, verificationHistory: [{ ...event, observation: "EXPLICITLY_CLOSED" }] }, now).review).toBe("CONFLICT");
+      expect(assessJobFreshness({ ...job, verificationHistory: [{ ...event, observation: "AMBIGUOUS" }] }, now).review).toBe("RECHECK");
+    });
+
+    it("preserves verification evidence through missing, failed, and reopened refreshes", async () => {
+      const repo = await repository();
+      await repo.successfulRefresh(source, [job], timestamp);
+      await repo.appendVerificationEvent(job.id, "ACTIVE_APPLICATION_PATH", job.sourceUrl);
+      await repo.failedRefresh(source, "2026-01-03T00:00:00Z", "unavailable");
+      expect((await repo.get(job.id))?.status).toBe("new");
+      await repo.successfulRefresh(source, [], "2026-01-04T00:00:00Z");
+      const missing = (await repo.get(job.id))!;
+      expect(missing.verificationHistory).toHaveLength(1);
+      expect(assessJobFreshness(missing).review).toBe("CONFLICT");
+      await repo.successfulRefresh(source, [job], "2026-01-05T00:00:00Z");
+      const reopened = (await repo.get(job.id))!;
+      expect(reopened.status).toBe("new");
+      expect(reopened.verificationHistory).toHaveLength(1);
+      expect(assessJobFreshness(reopened).review).toBe("CURRENT_MANUAL");
+    });
+
     it("records verification event and derives display state", async () => {
       const repo = await repository();
       await repo.upsert(job);

@@ -37,7 +37,8 @@ test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
           match: {
             classification: "REVIEW", technical_fit: "REVIEW", seniority_fit: "Unknown",
             location_fit: "UNKNOWN", compensation_fit: "Unknown", employment_type: null,
-            verified_open: "NOT_VERIFIED", reasons: ["Title matches: Accountant"], gaps: [],
+            verified_open: "NOT_VERIFIED", freshness: { source: "STALE", review: "RECHECK" },
+            reasons: ["Title matches: Accountant"], gaps: [],
           },
         }] : [],
       },
@@ -66,6 +67,7 @@ test("persists discovery status through the real API and a failed refresh", asyn
   test.skip(process.env.RESUME_RATT_E2E_PRODUCTION === "true", "Discovery is development-only.");
   await page.goto("/job-discovery");
   await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
+  await expect(page.getByText("Board sighting is stale; refresh or recheck")).toBeVisible();
   await page.getByRole("combobox", { name: "Pull", exact: true }).selectOption("4");
   await page.getByLabel("Pull reason (optional)").fill("Local infrastructure");
   await page.getByRole("button", { name: "Save Pull" }).click();
@@ -73,6 +75,10 @@ test("persists discovery status through the real API and a failed refresh", asyn
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "Saved", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();
+  await page.getByRole("button", { name: "Record verification" }).click();
+  await page.getByLabel("URL you checked").fill("https://example.com/job");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Manual check found an active application path")).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Saved", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Product Reliability Engineer" })).toBeVisible();

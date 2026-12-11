@@ -24,10 +24,11 @@ export async function GET() {
     discoveryRuntime.repository.sourceStates(),
     loadSearchStrategy(profileId),
   ]);
+  const now = new Date();
   return NextResponse.json({
     sources,
     states,
-    jobs: jobs.map((job) => ({ job, match: matchJob(job, strategy.searchProfile) })).sort(compareJobsForReview),
+    jobs: jobs.map((job) => ({ job, match: matchJob(job, strategy.searchProfile, now) })).sort(compareJobsForReview),
   });
 }
 
