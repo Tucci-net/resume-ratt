@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { ConfiguredJobSourceSchema, NormalizedJobSchema } from "@/lib/job-discovery/model";
+import { JobFreshnessSchema } from "@/lib/job-discovery/verification";
 import type { JobStatus, VerificationObservation, NormalizedJob } from "@/lib/job-discovery/model";
 import { RecordVerificationModal } from "./record-verification-modal";
 import { VerificationStatus } from "./verification-status";
@@ -24,7 +25,8 @@ const responseSchema = z.object({
       location_fit: z.enum(["PREFERRED", "NEARBY", "REMOTE_REVIEW", "NONLOCAL_REVIEW", "UNKNOWN"]),
       compensation_fit: z.string(),
       employment_type: z.string().nullable(),
-      verified_open: z.enum(["MANUALLY_VERIFIED_OPEN", "MANUALLY_VERIFIED_CLOSED", "COULD_NOT_VERIFY", "NOT_VERIFIED"]),
+      verified_open: z.enum(["MANUALLY_VERIFIED_OPEN", "OPEN_CHECK_STALE", "CHECK_IN_FUTURE", "MANUALLY_VERIFIED_CLOSED", "COULD_NOT_VERIFY", "NOT_VERIFIED"]),
+      freshness: JobFreshnessSchema,
       reasons: z.array(z.string()),
       gaps: z.array(z.string()),
       dismissReason: z.string().optional(),
@@ -108,15 +110,8 @@ export function JobDiscoveryInbox() {
         const message = z.object({ error: z.string() }).safeParse(payload);
         throw new Error(message.success ? message.data.error : `Request failed (${response.status}).`);
       }
-      // Update the inbox with the updated job
-      const updatedJob = NormalizedJobSchema.parse(payload);
-      setInbox((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          jobs: prev.jobs.map((item) => (item.job.id === updatedJob.id ? { ...item, job: updatedJob } : item)),
-        };
-      });
+      NormalizedJobSchema.parse(payload);
+      await request("GET");
       setVerificationModal(null);
     } catch (err) {
       throw err instanceof Error ? err : new Error("Failed to record verification.");
@@ -170,11 +165,11 @@ export function JobDiscoveryInbox() {
         </div>
         {match.reasons.length > 0 && <div className="mt-3 text-sm"><p className="font-medium">Why surfaced</p><ul>{match.reasons.map((reason) => <li key={reason}>✓ {reason}</li>)}</ul></div>}
         {match.gaps.length > 0 && <div className="mt-3 text-sm text-neutral-600 dark:text-neutral-400"><p className="font-medium">Review</p><ul>{match.gaps.map((gap) => <li key={gap}>△ {gap}</li>)}</ul></div>}
-        <VerificationStatus job={job} />
+        <VerificationStatus job={job} manual={match.verified_open} freshness={match.freshness} />
         <PullEditor job={job} busy={busy} onSave={(pull, pull_reason) => void request("PATCH", { id: job.id, pull, pull_reason })} />
         <div className="mt-4 flex flex-wrap gap-2">
           <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>
-          {job.status === "saved" && <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal(job)}>Record verification</button>}
+          {(job.status === "saved" || job.status === "possibly-closed") && <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal(job)}>Record verification</button>}
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "saved")}>Save</button>}
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "dismissed")}>Dismiss</button>}
           {job.status === "dismissed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "new")}>Restore</button>}

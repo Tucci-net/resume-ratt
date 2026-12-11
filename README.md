@@ -315,11 +315,26 @@ brands as well as public-benefit work. Edit or clear the rating in the inbox.
 
 The inbox shows technical, seniority, location, compensation, employment type,
 manual verification, and Pull separately; there is no overall fit score.
-Explicit exclusions still appear in the Dismissed view. Review ordering puts
-recognizable nonlocal locations last when relocation is disabled, then higher
+The posting-evidence section reports the last configured-board sighting and
+the latest manual observation separately. A board sighting or manual open check
+becomes stale after eight days; stale does not mean closed. Future timestamps
+require review. A failed refresh never updates the sighting or marks jobs
+missing. A job absent from a complete refresh remains possibly closed even if
+an earlier manual check found it open. Manual verification can be recorded
+for saved or possibly closed jobs; it does not change board status. A later
+complete refresh that includes the job restores its previous status.
+
+Review ordering first groups current manual open checks, recent board sightings,
+items needing a recheck, and finally missing or manually reported closed jobs.
+Within each group it puts recognizable nonlocal locations last when relocation
+is disabled, then higher
 Pull ahead of lower Pull (unrated between 2 and 3), then preferred and nearby
 locations, and finally technical fit. A strong technical match with Pull 0 is
-therefore below rated higher-Pull jobs in the same location group. Portland
+therefore below rated higher-Pull jobs in the same freshness and location group.
+These are review priorities, not proof that a job is application-ready: the
+system does not automatically verify the employer or application path, and a
+manual check records the user's observation of the URL they provide.
+Explicit exclusions still appear in the Dismissed view. Portland
 and known nearby cities are recognized for a Portland profile; other locations,
 multiple locations, and remote eligibility may need manual review. A job that
 requires relocation away from Portland is not a fit for a no-relocation
