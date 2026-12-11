@@ -58,6 +58,25 @@ describe("Greenhouse adapter", () => {
     await expect(duplicate.fetchJobs(source)).rejects.toThrow("duplicate");
   });
 
+  it("extracts only explicit requisition IDs and preserves their scope and provenance", () => {
+    const adapter = new GreenhouseAdapter(fetch, () => new Date("2026-01-02T00:00:00Z"));
+    const scoped = { ...source, employerId: "sample-employer", requisitionNamespace: "sample-ats" };
+    const raw = { ...rawJob, absolute_url: "https://example.com/jobs/123?posting=42", requisition_id: "  0012  " };
+    const result = adapter.normalizeJob(raw, scoped);
+    expect(result).toMatchObject({
+      sourceJobId: "123", sourceUrl: raw.absolute_url, requisitionId: "0012",
+      requisitionEvidence: { employerId: "sample-employer", namespace: "sample-ats", rawValue: "  0012  ",
+        value: "0012", sourceId: "sample", sourceField: "requisition_id",
+        sourceUrl: raw.absolute_url, observedAt: "2026-01-02T00:00:00.000Z" },
+    });
+    expect(adapter.normalizeJob(raw, source).requisitionEvidence).toBeUndefined();
+    for (const requisition_id of [undefined, null, "   "]) {
+      const missing = adapter.normalizeJob({ ...rawJob, requisition_id }, scoped);
+      expect(missing.requisitionId).toBeUndefined();
+      expect(missing.requisitionEvidence).toBeUndefined();
+    }
+  });
+
   it.skipIf(process.env.RESUME_RATT_LIVE_GREENHOUSE !== "true")(
     "normalizes real published jobs from Stripe's public board",
     async () => {

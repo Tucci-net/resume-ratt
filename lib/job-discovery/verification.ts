@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { NormalizedJob } from "./model";
+import type { JobVerificationEvent, NormalizedJob } from "./model";
 
 export const FRESHNESS_DAYS = 8;
 const freshnessMs = FRESHNESS_DAYS * 24 * 60 * 60 * 1000;
@@ -19,6 +19,12 @@ export type DerivedVerificationState = {
   userNotes?: string;
 };
 
+export function activeVerificationEvents(job: NormalizedJob): JobVerificationEvent[] {
+  const history = job.verificationHistory ?? [];
+  const superseded = new Set(history.flatMap((event) => event.referencesEventId ? [event.referencesEventId] : []));
+  return history.filter((event) => event.kind !== "retraction" && !superseded.has(event.id));
+}
+
 /**
  * Pure function: derive display state from verification history.
  * Derives the latest manual observation without modifying its history.
@@ -27,7 +33,7 @@ export function deriveVerificationDisplayState(
   job: NormalizedJob,
   now: Date = new Date(),
 ): DerivedVerificationState {
-  const history = job.verificationHistory;
+  const history = activeVerificationEvents(job);
 
   if (!history || history.length === 0) {
     return {
@@ -66,6 +72,35 @@ export function deriveVerificationDisplayState(
   };
 }
 
+export const EmployerVerificationSchema = z.enum([
+  "EMPLOYER_VERIFIED", "CONFIRMED_CLOSED", "STALE", "UNVERIFIED", "CONFLICT",
+]);
+export type EmployerVerification = z.infer<typeof EmployerVerificationSchema>;
+
+export function deriveEmployerVerification(job: NormalizedJob, now: Date = new Date()): EmployerVerification {
+  const events = activeVerificationEvents(job);
+  const latest = events[events.length - 1];
+  if (!latest || Date.parse(latest.recordedAt) > now.getTime()) return "UNVERIFIED";
+  const bySource = new Map<string, JobVerificationEvent>();
+  for (const event of events) {
+    const attestation = event.employerAttestation;
+    if (!attestation || (job.employerId && attestation.employerId !== job.employerId)) continue;
+    bySource.set(JSON.stringify([attestation.employerId, event.checkedUrl]), event);
+  }
+  const recent = [...bySource.values()].filter((event) => {
+    const age = now.getTime() - Date.parse(event.recordedAt);
+    return age >= 0 && age < freshnessMs;
+  });
+  const open = recent.filter((event) => event.observation === "ACTIVE_APPLICATION_PATH");
+  const closed = recent.filter((event) => event.observation === "EXPLICITLY_CLOSED");
+  if ((open.length && closed.length) || new Set(recent.map((event) => event.employerAttestation!.employerId)).size > 1) return "CONFLICT";
+  if (!latest.employerAttestation || (job.employerId && latest.employerAttestation.employerId !== job.employerId)) return "UNVERIFIED";
+  if (now.getTime() - Date.parse(latest.recordedAt) >= freshnessMs) return "STALE";
+  if (latest.observation === "ACTIVE_APPLICATION_PATH") return "EMPLOYER_VERIFIED";
+  if (latest.observation === "EXPLICITLY_CLOSED") return "CONFIRMED_CLOSED";
+  return "UNVERIFIED";
+}
+
 export const JobFreshnessSchema = z.object({
   source: z.enum(["RECENT", "STALE", "FUTURE", "MISSING"]),
   review: z.enum(["CURRENT_MANUAL", "RECENT_SOURCE", "RECHECK", "CONFLICT"]),
@@ -78,7 +113,7 @@ export function assessJobFreshness(job: NormalizedJob, now: Date = new Date()): 
     : sourceAge < 0 ? "FUTURE"
     : sourceAge >= freshnessMs ? "STALE" : "RECENT";
   const manual = deriveVerificationDisplayState(job, now).displayState;
-  const review = source === "MISSING" || manual === "MANUALLY_VERIFIED_CLOSED" ? "CONFLICT"
+  const review = source === "MISSING" || manual === "MANUALLY_VERIFIED_CLOSED" || deriveEmployerVerification(job, now) === "CONFLICT" ? "CONFLICT"
     : manual === "MANUALLY_VERIFIED_OPEN" ? "CURRENT_MANUAL"
     : manual !== "NOT_VERIFIED" || source !== "RECENT" ? "RECHECK"
     : "RECENT_SOURCE";

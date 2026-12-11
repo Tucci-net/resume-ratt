@@ -268,6 +268,8 @@ schemaVersion: 1
 sources:
   - id: stripe-greenhouse
     companyName: Stripe
+    employerId: stripe
+    requisitionNamespace: stripe-greenhouse
     providerId: greenhouse
     boardId: stripe
     careersUrl: https://stripe.com/jobs
@@ -288,7 +290,12 @@ to change the local storage directory, and `JOB_DISCOVERY_SOURCES_FILE` to
 select a different YAML source list. Treat the job store as user data and back
 it up if needed. The storage and endpoints are local-development-only; they
 are not a multi-user or durable Vercel solution. Source IDs must remain tied
-to the same board: use a new ID when changing providers or board tokens.
+to the same board and assigned identity scope: use a new ID when changing
+providers, board tokens, employer IDs, or requisition namespaces. Assign the
+same stable `employerId` to sources belonging to the same employer. Assign the
+same `requisitionNamespace` only when their IDs come from the same issuer and
+mean the same thing. Both use lowercase letters, digits, and hyphens. These
+optional values are user configuration, not identities inferred from names.
 
 Successful complete refreshes update `lastSeenAt` and mark missing postings
 as possibly closed. Failed, malformed, incomplete, or partially paginated
@@ -298,9 +305,9 @@ jobs. Explicit exclusions are retained and displayed as suppressed rather
 than deleted.
 
 The inbox groups source sightings into opportunities at read time; it does not
-merge or delete the underlying records. Sightings group only when their employer
-names match (ignoring case and whitespace) and they share either an explicit,
-case-sensitive employer `requisitionId` or the exact same job-detail URL. URL
+merge or delete the underlying records. Sightings group only when their stable
+employer IDs agree and they share either an explicit, case-sensitive requisition
+with the same issuer namespace or the exact same job-detail URL. URL
 matching uses source or application URLs whose final path has a numeric-bearing
 identifier immediately after `job`, `jobs`, `position`, `positions`, `opening`,
 or `openings`. Lever hosted job URLs with UUIDs are recognized as well. Query
@@ -315,10 +322,14 @@ freshness, verification history, status, and Pull. Decisions remain per sighting
 so an opportunity with different statuses can appear in more than one tab.
 The most cautious sighting determines the freshness tier; the best-ranked sighting
 breaks ties within that tier. Grouping is recalculated
-on each request and is not a permanent opportunity ID or a manual merge. Existing
-Greenhouse and Lever adapters do not currently extract employer requisition IDs;
-cross-source matches depend on shared recognizable job-detail links until
-sources provide explicit IDs. No LinkedIn or Indeed adapters are included.
+on each request and is not a permanent opportunity ID or a manual merge.
+Greenhouse extracts its explicit `requisition_id` (not its posting ID), retaining
+the raw value, source URL, field, observation time, employer and issuer when
+both scope values are configured. Lever does not infer a requisition from a
+posting ID. Unscoped legacy IDs remain visible but do not independently group
+jobs; possible matches are flagged for review. Existing version-1 JSON remains
+readable. Raw URLs and prior URLs changed by refresh remain available; there is
+no generic query-parameter stripping. No LinkedIn or Indeed adapters are included.
 
 Matching is a deliberately simple, explainable classification—not a validated
 fit score. It uses active titles, approved role-family labels, skills,
@@ -346,6 +357,17 @@ missing. A job absent from a complete refresh remains possibly closed even if
 an earlier manual check found it open. Manual verification can be recorded
 for saved or possibly closed jobs; it does not change board status. A later
 complete refresh that includes the job restores its previous status.
+
+You can optionally attest that a checked URL is an employer-authoritative source
+for the same opening, and explicitly confirm an open report. Only then is a
+current open observation labeled “Employer source verified — user attested”;
+this is not independently authenticated. An explicit closed report can be
+recorded in the same way, but a missing or inaccessible page never proves
+closure. Employer observations become stale after eight days; conflicting fresh
+reports are flagged. Corrections and retractions append events referencing the
+original, preserving history without changing the source sighting or Pull.
+Legacy manual observations retain unknown authority. Verification is per
+sighting; conflicting evidence across sightings still requires human review.
 
 Review ordering first groups current manual open checks, recent board sightings,
 items needing a recheck, and finally missing or manually reported closed jobs.

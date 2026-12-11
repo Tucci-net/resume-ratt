@@ -8,8 +8,8 @@ import { JsonJobRepository } from "../lib/job-discovery/repository";
 import { JobDiscoveryService } from "../lib/job-discovery/service";
 import { compareJobsForReview, compareOpportunitiesForReview, matchJob } from "../lib/job-discovery/matching";
 import { groupOpportunities } from "../lib/job-discovery/deduplication";
-import { NormalizedJobSchema } from "../lib/job-discovery/model";
-import { assessJobFreshness, deriveVerificationDisplayState } from "../lib/job-discovery/verification";
+import { JobVerificationEventSchema, NormalizedJobSchema } from "../lib/job-discovery/model";
+import { assessJobFreshness, deriveEmployerVerification, deriveVerificationDisplayState } from "../lib/job-discovery/verification";
 import { SearchProfileSchema } from "../lib/search-intelligence/model";
 import type { ConfiguredJobSource, NormalizedJob } from "../lib/job-discovery/model";
 
@@ -41,6 +41,71 @@ async function repository() {
 }
 
 describe("job discovery", () => {
+  it("derives employer state only from complete, current user attestations and flags conflicts", () => {
+    const attestation = { employerId: "sample-employer", authorityAttested: true as const, sameOpeningConfirmed: true as const, openingExplicitlyOpen: true as const, method: "USER_ATTESTED" as const };
+    const open = { id: "00000000-0000-4000-8000-000000000001", jobId: job.id, recordedAt: timestamp,
+      observation: "ACTIVE_APPLICATION_PATH" as const, checkedUrl: job.sourceUrl, employerAttestation: attestation };
+    const withEvents = (...events: typeof open[]) => ({ ...job, employerId: "sample-employer", verificationHistory: events });
+    expect(JobVerificationEventSchema.safeParse({ ...open, employerAttestation: { ...attestation, openingExplicitlyOpen: undefined } }).success).toBe(false);
+    expect(JobVerificationEventSchema.safeParse({ ...open, employerAttestation: { ...attestation, sameOpeningConfirmed: false } }).success).toBe(false);
+    expect(deriveEmployerVerification(withEvents(open), new Date("2026-01-09T23:59:59Z"))).toBe("EMPLOYER_VERIFIED");
+    expect(deriveEmployerVerification(withEvents(open), new Date("2026-01-10T00:00:00Z"))).toBe("STALE");
+    expect(deriveEmployerVerification(withEvents(open), new Date("2026-01-01T00:00:00Z"))).toBe("UNVERIFIED");
+    expect(deriveEmployerVerification({ ...job, verificationHistory: [{ ...open, employerAttestation: undefined }] }, new Date(timestamp))).toBe("UNVERIFIED");
+    expect(deriveEmployerVerification({ ...job, employerId: "other", verificationHistory: [open] }, new Date(timestamp))).toBe("UNVERIFIED");
+    const closed = { ...open, id: "00000000-0000-4000-8000-000000000002",
+      checkedUrl: "https://example.com/jobs/1/closed", observation: "EXPLICITLY_CLOSED" as const };
+    expect(deriveEmployerVerification({ ...job, employerId: "sample-employer", verificationHistory: [open, closed] }, new Date(timestamp))).toBe("CONFLICT");
+    expect(deriveEmployerVerification({ ...job, employerId: "sample-employer", verificationHistory: [closed] }, new Date(timestamp))).toBe("CONFIRMED_CLOSED");
+    const notFound = { ...open, observation: "UNAVAILABLE_OR_NOT_FOUND" as const };
+    expect(deriveEmployerVerification({ ...job, employerId: "sample-employer", verificationHistory: [notFound] }, new Date(timestamp))).toBe("UNVERIFIED");
+  });
+
+  it("retains corrected, retracted and refreshed evidence without resurrecting observations", async () => {
+    const repo = await repository();
+    const scopedSource = { ...source, employerId: "sample-employer", requisitionNamespace: "req" };
+    const original = { ...job, employerId: "sample-employer", requisitionId: "001",
+      requisitionEvidence: { employerId: "sample-employer", namespace: "req", rawValue: "001", value: "001", sourceId: source.id,
+        sourceField: "requisition_id", sourceUrl: job.sourceUrl, observedAt: timestamp } };
+    await repo.successfulRefresh(scopedSource, [original], timestamp);
+    await repo.setPull(job.id, 5, "Purpose");
+    const attestation = { employerId: "sample-employer", authorityAttested: true as const, sameOpeningConfirmed: true as const, openingExplicitlyOpen: true as const, method: "USER_ATTESTED" as const };
+    let updated = await repo.appendVerificationEvent(job.id, "ACTIVE_APPLICATION_PATH", job.sourceUrl, undefined, attestation);
+    const first = updated.verificationHistory![0]!.id;
+    updated = await repo.appendVerificationEvent(job.id, "EXPLICITLY_CLOSED", job.sourceUrl, undefined, attestation, first);
+    const correction = updated.verificationHistory![1]!.id;
+    expect(deriveEmployerVerification(updated)).toBe("CONFIRMED_CLOSED");
+    await expect(repo.retractVerificationEvent(job.id, first, "Already corrected")).rejects.toThrow("already corrected");
+    await expect(repo.retractVerificationEvent(job.id, "00000000-0000-4000-8000-000000000000", "Invalid")).rejects.toThrow("not found");
+    updated = await repo.retractVerificationEvent(job.id, correction, "Mistaken report");
+    expect(deriveEmployerVerification(updated)).toBe("UNVERIFIED");
+    await repo.successfulRefresh(scopedSource, [{ ...original, requisitionId: "002",
+      requisitionEvidence: { ...original.requisitionEvidence, rawValue: "002", value: "002", observedAt: "2026-01-03T00:00:00Z" },
+      sourceUrl: "https://example.com/jobs/2?ref=x", applyUrl: "https://example.com/jobs/2?ref=x" }], "2026-01-03T00:00:00Z");
+    expect(await repo.get(job.id)).toMatchObject({ pull: 5, pull_reason: "Purpose",
+      requisitionEvidenceHistory: [expect.objectContaining({ value: "001" })],
+      urlHistory: [expect.objectContaining({ sourceUrl: job.sourceUrl })],
+      verificationHistory: [expect.objectContaining({ id: first }), expect.objectContaining({ id: correction }), expect.objectContaining({ kind: "retraction", referencesEventId: correction })] });
+    await expect(repo.successfulRefresh({ ...scopedSource, employerId: "different" }, [], timestamp)).rejects.toThrow("new source ID");
+  });
+
+  it("keeps legacy IDs and verification authority unknown when upgrading a source", async () => {
+    const repo = await repository();
+    const legacyEvent = { id: "00000000-0000-4000-8000-000000000001", jobId: job.id,
+      recordedAt: timestamp, observation: "ACTIVE_APPLICATION_PATH" as const, checkedUrl: job.sourceUrl };
+    await repo.upsert({ ...job, requisitionId: "OLD", verificationHistory: [legacyEvent] });
+    const scopedSource = { ...source, employerId: "sample-employer", requisitionNamespace: "req" };
+    await repo.successfulRefresh(scopedSource, [{ ...job, employerId: "sample-employer", requisitionId: "NEW",
+      requisitionEvidence: { employerId: "sample-employer", namespace: "req", rawValue: "NEW", value: "NEW",
+        sourceId: source.id, sourceField: "requisition_id", sourceUrl: job.sourceUrl, observedAt: timestamp } }], timestamp);
+    const result = await repo.get(job.id);
+    expect(result).toMatchObject({ legacyRequisitionIds: ["OLD"], verificationHistory: [legacyEvent] });
+    expect(deriveEmployerVerification(result!, new Date(timestamp))).toBe("UNVERIFIED");
+    await repo.successfulRefresh(scopedSource, [{ ...job, employerId: "sample-employer" }], "2026-01-03T00:00:00Z");
+    expect(await repo.get(job.id)).toMatchObject({ legacyRequisitionIds: ["OLD"],
+      requisitionEvidenceHistory: [expect.objectContaining({ value: "NEW" })] });
+  });
+
   it("normalizes Lever jobs and fetches every page", async () => {
     const calls: string[] = [];
     const adapter = new LeverAdapter(async (input) => {
@@ -95,19 +160,23 @@ describe("job discovery", () => {
 
   it("keeps grouped sightings and their evidence independent through source refreshes", async () => {
     const repo = await repository();
-    const first = { ...job, requisitionId: "REQ-42" };
+    const first = { ...job, employerId: "sample-employer", requisitionId: "REQ-42",
+      requisitionEvidence: { employerId: "sample-employer", namespace: "req", rawValue: "REQ-42", value: "REQ-42", sourceId: "sample", sourceField: "requisition_id", sourceUrl: job.sourceUrl, observedAt: timestamp } };
     const second = {
       ...job, id: "lever-source:2", sourceId: "lever-source", sourceJobId: "2",
-      providerId: "lever" as const, requisitionId: "REQ-42",
+      providerId: "lever" as const, employerId: "sample-employer", requisitionId: "REQ-42",
       sourceUrl: "https://other.example.com/jobs/2", applyUrl: "https://other.example.com/jobs/2",
+      requisitionEvidence: { ...first.requisitionEvidence, sourceId: "lever-source", sourceUrl: "https://other.example.com/jobs/2" },
     };
-    await repo.successfulRefresh(source, [first], timestamp);
-    await repo.successfulRefresh(leverSource, [second], timestamp);
+    const firstSource = { ...source, employerId: "sample-employer", requisitionNamespace: "req" };
+    const secondSource = { ...leverSource, employerId: "sample-employer", requisitionNamespace: "req" };
+    await repo.successfulRefresh(firstSource, [first], timestamp);
+    await repo.successfulRefresh(secondSource, [second], timestamp);
     await repo.setPull(first.id, 5, "Belief in product");
     await repo.setStatus(second.id, "saved");
     await repo.appendVerificationEvent(second.id, "EXPLICITLY_CLOSED", second.sourceUrl, "Closed");
-    await repo.successfulRefresh(source, [], "2026-01-03T00:00:00Z");
-    await repo.failedRefresh(leverSource, "2026-01-04T00:00:00Z", "unavailable");
+    await repo.successfulRefresh(firstSource, [], "2026-01-03T00:00:00Z");
+    await repo.failedRefresh(secondSource, "2026-01-04T00:00:00Z", "unavailable");
     const groups = groupOpportunities(await repo.list());
     expect(groups).toHaveLength(1);
     expect(groups[0]?.sightings).toEqual(expect.arrayContaining([
@@ -115,7 +184,7 @@ describe("job discovery", () => {
       expect.objectContaining({ id: second.id, status: "saved", lastSeenAt: timestamp,
         verificationHistory: [expect.objectContaining({ observation: "EXPLICITLY_CLOSED", checkedUrl: second.sourceUrl, userNotes: "Closed" })] }),
     ]));
-    await repo.successfulRefresh(source, [first], "2026-01-05T00:00:00Z");
+    await repo.successfulRefresh(firstSource, [first], "2026-01-05T00:00:00Z");
     expect(await repo.get(first.id)).toMatchObject({ status: "new", pull: 5, requisitionId: "REQ-42" });
     expect(await repo.get(second.id)).toMatchObject({ status: "saved", lastSeenAt: timestamp });
   });

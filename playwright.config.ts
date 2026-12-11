@@ -60,13 +60,13 @@ writeFileSync(
       discoveredAt: "2026-01-02T00:00:00Z", lastSeenAt: "2026-01-02T00:00:00Z",
       status: "new",
     }, {
-      id: "duplicate-a:123", companyName: "Example", title: "Duplicate Test Engineer",
+      id: "duplicate-a:123", companyName: "Example", employerId: "example", title: "Duplicate Test Engineer",
       providerId: "greenhouse", sourceId: "duplicate-a", sourceJobId: "123",
       sourceUrl: "https://example.com/jobs/123", applyUrl: "https://example.com/jobs/123",
       discoveredAt: "2026-01-02T00:00:00Z", lastSeenAt: "2026-01-02T00:00:00Z",
       status: "dismissed",
     }, {
-      id: "duplicate-b:456", companyName: "Example", title: "Duplicate Test Engineer",
+      id: "duplicate-b:456", companyName: "Example", employerId: "example", title: "Duplicate Test Engineer",
       providerId: "lever", sourceId: "duplicate-b", sourceJobId: "456",
       sourceUrl: "https://other.example.com/jobs/456", applyUrl: "https://example.com/jobs/123",
       discoveredAt: "2026-01-03T00:00:00Z", lastSeenAt: "2026-01-03T00:00:00Z",
