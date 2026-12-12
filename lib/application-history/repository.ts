@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { NormalizedJob } from "../job-discovery/model";
 import { ApplicationEventSchema, ApplicationSchema, ApplicationStoreSchema, ResumeSnapshotLinkSchema, activeEvents } from "./model";
-import type { Application, EventValue } from "./model";
+import type { Application, ApplicationContext, EventValue } from "./model";
 
 export class ApplicationInputError extends Error {}
 
@@ -19,7 +19,7 @@ export class JsonApplicationRepository {
     return (await this.read(profileId)).applications;
   }
 
-  async create(profileId: string, job: NormalizedJob, boardId: string | undefined, type: "STARTED" | "SUBMITTED", occurredAt?: string, resumeSnapshot?: z.infer<typeof ResumeSnapshotLinkSchema>): Promise<Application> {
+  async create(profileId: string, job: NormalizedJob, boardId: string | undefined, type: "STARTED" | "SUBMITTED", occurredAt?: string, resumeSnapshot?: z.infer<typeof ResumeSnapshotLinkSchema>, applicationContext?: ApplicationContext): Promise<Application> {
     const recordedAt = this.now().toISOString();
     this.validateOccurredAt(occurredAt, recordedAt);
     const opening = {
@@ -35,7 +35,7 @@ export class JsonApplicationRepository {
       appearanceCoverageGaps: job.appearanceCoverageGaps,
     };
     const application = ApplicationSchema.parse({
-      id: randomUUID(), profileId, createdAt: recordedAt, createdBy: "USER", opening, resumeSnapshot,
+      id: randomUUID(), profileId, createdAt: recordedAt, createdBy: "USER", opening, resumeSnapshot, applicationContext,
       events: [{ id: randomUUID(), type, recordedAt, ...(occurredAt ? { occurredAt } : {}) }],
     });
     await this.update(profileId, (applications) => { applications.push(application); });

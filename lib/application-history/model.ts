@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AssessmentSchema } from "../job-discovery/assessment";
 import { ConfiguredJobSourceSchema, RequisitionEvidenceSchema } from "../job-discovery/model";
 
 const date = z.string().datetime({ offset: true });
@@ -47,6 +48,52 @@ export const ResumeSnapshotLinkSchema = z.object({
   label: z.string().trim().min(1).max(300),
   store: z.literal("BROWSER_LOCAL"),
 });
+export const ApplicationTagEntityTypeSchema = z.enum([
+  "skill", "responsibility", "industry", "tag",
+]);
+export const ApplicationTagInputSchema = z.object({
+  entityType: ApplicationTagEntityTypeSchema,
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+});
+export const ApplicationClassificationInputSchema = z.object({
+  roleFamilyId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  careerLane: z.enum(["direct", "bridge", "legacy", "detour"]).optional(),
+  applicationTier: z.enum(["primary", "secondary", "reach", "safety"]).optional(),
+  seniority: z.enum(["intern", "entry", "junior", "mid", "senior", "staff", "principal", "lead"]).optional(),
+  tags: z.array(ApplicationTagInputSchema).default([]),
+});
+export const ApplicationContextInputSchema = z.object({
+  classification: ApplicationClassificationInputSchema,
+  referral: z.enum(["YES", "NO", "UNKNOWN"]),
+  applicationChannel: z.enum(["EMPLOYER_SITE", "JOB_BOARD", "RECRUITER", "OTHER", "UNKNOWN"]),
+});
+export const ApplicationTagSchema = ApplicationTagInputSchema.extend({
+  label: z.string().trim().min(1),
+});
+export const ApplicationContextSchema = z.object({
+  capturedAt: date,
+  classification: ApplicationClassificationInputSchema.extend({
+    roleFamilyLabel: z.string().trim().min(1).optional(),
+    tags: z.array(ApplicationTagSchema),
+  }).superRefine((classification, context) => {
+    if (Boolean(classification.roleFamilyId) !== Boolean(classification.roleFamilyLabel)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["roleFamilyLabel"], message: "A role-family label must accompany its ID." });
+    }
+    const seen = new Set<string>();
+    for (const [index, tag] of classification.tags.entries()) {
+      const key = `${tag.entityType}:${tag.id}`;
+      if (seen.has(key)) context.addIssue({ code: z.ZodIssueCode.custom, path: ["tags", index], message: "Duplicate application tag." });
+      seen.add(key);
+    }
+  }),
+  referral: z.enum(["YES", "NO", "UNKNOWN"]),
+  applicationChannel: z.enum(["EMPLOYER_SITE", "JOB_BOARD", "RECRUITER", "OTHER", "UNKNOWN"]),
+  assessmentSnapshot: z.object({
+    searchProfileVersion: z.number().int().positive(),
+    taxonomyVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
+    assessment: AssessmentSchema,
+  }),
+});
 export const ApplicationSchema = z.object({
   id: z.string().uuid(),
   profileId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
@@ -54,6 +101,7 @@ export const ApplicationSchema = z.object({
   createdBy: z.literal("USER"),
   opening: OpeningSnapshotSchema,
   resumeSnapshot: ResumeSnapshotLinkSchema.optional(),
+  applicationContext: ApplicationContextSchema.optional(),
   events: z.array(ApplicationEventSchema).min(1),
 }).superRefine((application, context) => {
   const seen = new Set<string>();
@@ -103,6 +151,8 @@ export type ApplicationEvent = z.infer<typeof ApplicationEventSchema>;
 export type EventValue = z.infer<typeof EventValueSchema>;
 export type ApplicationStatus = z.infer<typeof ApplicationStatusSchema>;
 export type ApplicationReview = z.infer<typeof ApplicationReviewSchema>;
+export type ApplicationContextInput = z.infer<typeof ApplicationContextInputSchema>;
+export type ApplicationContext = z.infer<typeof ApplicationContextSchema>;
 
 export function activeEvents(application: Application): ApplicationEvent[] {
   const superseded = new Set(application.events.flatMap((event) =>

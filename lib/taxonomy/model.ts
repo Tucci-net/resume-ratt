@@ -62,6 +62,11 @@ export const IndustrySchema = z.object({
   relatedIndustryIds: z.array(idSchema),
 });
 
+export const TaxonomyTagSchema = z.object({
+  id: idSchema,
+  label: z.string().trim().min(1),
+});
+
 export const RoleFamilyDocumentSchema = TaxonomyMetadataSchema.extend({
   families: z.array(RoleFamilySchema),
 });
@@ -86,6 +91,10 @@ export const IndustryDocumentSchema = TaxonomyMetadataSchema.extend({
   industries: z.array(IndustrySchema),
 });
 
+export const TaxonomyTagDocumentSchema = TaxonomyMetadataSchema.extend({
+  tags: z.array(TaxonomyTagSchema),
+});
+
 export const RoleTaxonomySchema = TaxonomyMetadataSchema.extend({
   families: z.array(RoleFamilySchema),
   titles: z.array(RoleTitleSchema),
@@ -93,6 +102,7 @@ export const RoleTaxonomySchema = TaxonomyMetadataSchema.extend({
   responsibilities: z.array(ResponsibilitySchema),
   aliases: z.array(TaxonomyAliasSchema),
   industries: z.array(IndustrySchema),
+  tags: z.array(TaxonomyTagSchema).default([]),
 });
 
 export type RoleFamily = z.infer<typeof RoleFamilySchema>;
@@ -101,6 +111,7 @@ export type TaxonomySkill = z.infer<typeof TaxonomySkillSchema>;
 export type Responsibility = z.infer<typeof ResponsibilitySchema>;
 export type TaxonomyAlias = z.infer<typeof TaxonomyAliasSchema>;
 export type Industry = z.infer<typeof IndustrySchema>;
+export type TaxonomyTag = z.infer<typeof TaxonomyTagSchema>;
 export type RoleTaxonomy = z.infer<typeof RoleTaxonomySchema>;
 
 export function validateTaxonomyReferences(taxonomy: RoleTaxonomy): void {
@@ -112,6 +123,7 @@ export function validateTaxonomyReferences(taxonomy: RoleTaxonomy): void {
     "responsibility",
   );
   const industryIds = uniqueIds(taxonomy.industries, "industry");
+  uniqueIds(taxonomy.tags, "tag");
 
   for (const family of taxonomy.families) {
     for (const relation of family.relatedFamilies) {

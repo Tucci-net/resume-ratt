@@ -1,0 +1,8 @@
+schemaVersion: 1
+taxonomyVersion: 1.1.0
+locale: en-US
+tags:
+  - id: hardware-software
+    label: Hardware-software integration
+  - id: av-ip
+    label: Audio-video over IP

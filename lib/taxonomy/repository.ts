@@ -10,6 +10,7 @@ import {
   RoleTaxonomySchema,
   RoleTitleDocumentSchema,
   SkillDocumentSchema,
+  TaxonomyTagDocumentSchema,
   validateTaxonomyReferences,
 } from "./model";
 import type { RoleTaxonomy } from "./model";
@@ -35,6 +36,7 @@ export class YamlRoleTaxonomyRepository {
       responsibilityDocument,
       aliasDocument,
       industryDocument,
+      tagDocument,
     ] = await Promise.all([
       this.readDocument(
         path.join(directory, "role-families.yaml"),
@@ -51,6 +53,7 @@ export class YamlRoleTaxonomyRepository {
         path.join(directory, "industries.yaml"),
         IndustryDocumentSchema,
       ),
+      this.readDocument(path.join(directory, "tags.yaml"), TaxonomyTagDocumentSchema),
     ]);
 
     const documents = [
@@ -60,6 +63,7 @@ export class YamlRoleTaxonomyRepository {
       responsibilityDocument,
       aliasDocument,
       industryDocument,
+      tagDocument,
     ];
     for (const document of documents) {
       if (
@@ -82,6 +86,7 @@ export class YamlRoleTaxonomyRepository {
       responsibilities: responsibilityDocument.responsibilities,
       aliases: aliasDocument.aliases,
       industries: industryDocument.industries,
+      tags: tagDocument.tags,
     });
     validateTaxonomyReferences(taxonomy);
     return taxonomy;
