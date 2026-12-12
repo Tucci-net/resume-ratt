@@ -10,7 +10,7 @@ import type { JobStatus, NormalizedJob } from "@/lib/job-discovery/model";
 import { RecordVerificationModal } from "./record-verification-modal";
 import type { VerificationSubmission } from "./record-verification-modal";
 import { VerificationStatus } from "./verification-status";
-import { ApplicationReviewSchema, ApplicationSchema } from "@/lib/application-history/model";
+import { ApplicationReviewSchema, ApplicationSchema, ApplicationTagEntityTypeSchema } from "@/lib/application-history/model";
 import { parseResumeDraftStore, RESUME_DRAFT_STORAGE_KEY } from "@/lib/resume/persistence";
 import { ApplicationHistory, RecordApplication } from "./application-history";
 import type { ApplicationMutation, SnapshotOption } from "./application-history";
@@ -50,6 +50,14 @@ const responseSchema = z.object({
   })),
   applications: z.array(ApplicationSchema).optional(),
   applicationHistoryError: z.string().optional(),
+  applicationOptions: z.object({
+    roleFamilies: z.array(z.object({ id: z.string(), label: z.string() })),
+    tags: z.array(z.object({
+      entityType: ApplicationTagEntityTypeSchema,
+      id: z.string(),
+      label: z.string(),
+    })),
+  }).optional(),
 });
 type Inbox = z.infer<typeof responseSchema>;
 type Tab = "new" | "saved" | "dismissed" | "possibly-closed" | "applied";
@@ -272,7 +280,7 @@ export function JobDiscoveryInbox() {
           </li>)}</ul>
         </details>}
         <PullEditor job={job} busy={busy} onSave={(pull, pull_reason) => void request("PATCH", { id: job.id, pull, pull_reason })} />
-        {!inbox?.applicationHistoryError && <RecordApplication jobId={job.id} snapshots={snapshots} snapshotError={snapshotError} onMutation={mutateApplication} />}
+        {!inbox?.applicationHistoryError && <RecordApplication jobId={job.id} snapshots={snapshots} snapshotError={snapshotError} classificationOptions={inbox?.applicationOptions} onMutation={mutateApplication} />}
         <div className="mt-4 flex flex-wrap gap-2">
           <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>
           {job.applyUrl !== job.sourceUrl && <a className={button} href={job.applyUrl} target="_blank" rel="noopener noreferrer">Application link</a>}

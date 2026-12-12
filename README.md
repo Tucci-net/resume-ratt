@@ -390,6 +390,16 @@ content is not copied. The free-text target on a résumé snapshot does not link
 it automatically. A snapshot unavailable in the current browser is displayed
 as unresolved, not as evidence that no résumé was used.
 
+New attempts may also capture immutable application-time classifications
+(role family, career lane, tier, seniority, descriptive taxonomy tags, referral,
+and application channel) and the existing multidimensional assessment with
+its search-profile and taxonomy versions. Classifications are manually selected;
+blank fields remain unknown. Role family is one canonical family per application;
+tags are a separate overlapping dimension. Unknown referral and channel values
+remain explicit. This does not add numeric fit scores,
+qualification-gap inference, or application-history analytics. Older records
+without this optional context remain unclassified; they are not backfilled.
+
 Applications are stored separately as versioned JSON in
 `.resume-ratt-data/applications/<profileId>.json`, or under
 `JOB_DISCOVERY_DIRECTORY` when configured. `GET /api/applications` returns

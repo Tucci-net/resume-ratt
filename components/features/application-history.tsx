@@ -3,11 +3,15 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { activeEvents, applicationState, effectiveEvent } from "@/lib/application-history/model";
-import type { Application, ApplicationStatus, EventValue } from "@/lib/application-history/model";
+import type { Application, ApplicationContextInput, ApplicationStatus, EventValue } from "@/lib/application-history/model";
 
 export type SnapshotOption = { id: string; label: string };
+export type ClassificationOptions = {
+  roleFamilies: Array<{ id: string; label: string }>;
+  tags: Array<{ entityType: "skill" | "responsibility" | "industry" | "tag"; id: string; label: string }>;
+};
 export type ApplicationMutation =
-  | { action: "create"; jobId: string; type: "STARTED" | "SUBMITTED"; occurredAt?: string; resumeSnapshot?: { id: string; label: string; store: "BROWSER_LOCAL" } }
+  | { action: "create"; jobId: string; type: "STARTED" | "SUBMITTED"; occurredAt?: string; resumeSnapshot?: { id: string; label: string; store: "BROWSER_LOCAL" }; applicationContext: ApplicationContextInput }
   | { action: "event"; applicationId: string; event: EventValue | { type: "CORRECTION"; referencesEventId: string; reason: string; replacement: EventValue } | { type: "RETRACTION"; referencesEventId: string; reason: string } };
 
 const button = "rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800";
@@ -21,13 +25,20 @@ function valueFor(choice: EventChoice, occurredAt: string): EventValue {
     : { type: "STATUS_RECORDED", status: choice, occurredAt: date };
 }
 
-export function RecordApplication({ jobId, snapshots, snapshotError, onMutation }: {
-  jobId: string; snapshots: SnapshotOption[]; snapshotError: string;
+export function RecordApplication({ jobId, snapshots, snapshotError, classificationOptions, onMutation }: {
+  jobId: string; snapshots: SnapshotOption[]; snapshotError: string; classificationOptions?: ClassificationOptions;
   onMutation: (mutation: ApplicationMutation) => Promise<void>;
 }) {
   const [type, setType] = useState<"STARTED" | "SUBMITTED">("STARTED");
   const [occurredAt, setOccurredAt] = useState("");
   const [snapshotId, setSnapshotId] = useState("");
+  const [roleFamilyId, setRoleFamilyId] = useState("");
+  const [careerLane, setCareerLane] = useState("");
+  const [applicationTier, setApplicationTier] = useState("");
+  const [seniority, setSeniority] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [referral, setReferral] = useState<"YES" | "NO" | "UNKNOWN">("UNKNOWN");
+  const [applicationChannel, setApplicationChannel] = useState<"EMPLOYER_SITE" | "JOB_BOARD" | "RECRUITER" | "OTHER" | "UNKNOWN">("UNKNOWN");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
@@ -40,9 +51,28 @@ export function RecordApplication({ jobId, snapshots, snapshotError, onMutation 
       await onMutation({
         action: "create", jobId, type, occurredAt: occurredAt ? new Date(occurredAt).toISOString() : undefined,
         resumeSnapshot: snapshot ? { ...snapshot, store: "BROWSER_LOCAL" } : undefined,
+        applicationContext: {
+          classification: {
+            roleFamilyId: roleFamilyId || undefined,
+            careerLane: careerLane ? careerLane as "direct" | "bridge" | "legacy" | "detour" : undefined,
+            applicationTier: applicationTier ? applicationTier as "primary" | "secondary" | "reach" | "safety" : undefined,
+            seniority: seniority ? seniority as "intern" | "entry" | "junior" | "mid" | "senior" | "staff" | "principal" | "lead" : undefined,
+            tags: (classificationOptions?.tags ?? []).filter((tag) => selectedTags.includes(`${tag.entityType}:${tag.id}`))
+              .map(({ entityType, id }) => ({ entityType, id })),
+          },
+          referral,
+          applicationChannel,
+        },
       });
       setOccurredAt("");
       setSnapshotId("");
+      setRoleFamilyId("");
+      setCareerLane("");
+      setApplicationTier("");
+      setSeniority("");
+      setSelectedTags([]);
+      setReferral("UNKNOWN");
+      setApplicationChannel("UNKNOWN");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Unable to record the application.");
     } finally { setBusy(false); }
@@ -57,9 +87,39 @@ export function RecordApplication({ jobId, snapshots, snapshotError, onMutation 
       <label>Résumé snapshot (optional){" "}<select className={button} value={snapshotId} onChange={(event) => setSnapshotId(event.target.value)} disabled={Boolean(snapshotError)}>
         <option value="">None selected</option>{snapshots.map((snapshot) => <option value={snapshot.id} key={snapshot.id}>{snapshot.label}</option>)}
       </select></label>
+      <label>Role family{" "}<select className={button} aria-label="Application role family" value={roleFamilyId} onChange={(event) => setRoleFamilyId(event.target.value)}>
+        <option value="">Unknown / not classified</option>{(classificationOptions?.roleFamilies ?? []).map((family) => <option value={family.id} key={family.id}>{family.label}</option>)}
+      </select></label>
+      <label>Career lane{" "}<select className={button} aria-label="Application career lane" value={careerLane} onChange={(event) => setCareerLane(event.target.value)}>
+        <option value="">Unknown / not classified</option><option value="direct">Direct</option><option value="bridge">Bridge</option><option value="legacy">Legacy</option><option value="detour">Detour</option>
+      </select></label>
+      <label>Application tier{" "}<select className={button} aria-label="Application tier" value={applicationTier} onChange={(event) => setApplicationTier(event.target.value)}>
+        <option value="">Unknown / not classified</option><option value="primary">Primary</option><option value="secondary">Secondary</option><option value="reach">Reach</option><option value="safety">Safety</option>
+      </select></label>
+      <label>Seniority{" "}<select className={button} aria-label="Application seniority" value={seniority} onChange={(event) => setSeniority(event.target.value)}>
+        <option value="">Unknown / not classified</option>{["intern", "entry", "junior", "mid", "senior", "staff", "principal", "lead"].map((item) => <option value={item} key={item}>{item}</option>)}
+      </select></label>
+      <label>Referral{" "}<select className={button} aria-label="Referral status" value={referral} onChange={(event) => setReferral(event.target.value as "YES" | "NO" | "UNKNOWN")}>
+        <option value="UNKNOWN">Unknown</option><option value="YES">Yes</option><option value="NO">No</option>
+      </select></label>
+      <label>Application channel{" "}<select className={button} aria-label="Application channel" value={applicationChannel} onChange={(event) => setApplicationChannel(event.target.value as typeof applicationChannel)}>
+        <option value="UNKNOWN">Unknown</option><option value="EMPLOYER_SITE">Employer site</option><option value="JOB_BOARD">Job board</option><option value="RECRUITER">Recruiter</option><option value="OTHER">Other</option>
+      </select></label>
+      {Boolean(classificationOptions?.tags.length) && <details className="basis-full">
+        <summary>Descriptive tags (optional, overlapping)</summary>
+        <div className="mt-2 flex flex-wrap gap-3">{classificationOptions?.tags.map((tag) => {
+          const key = `${tag.entityType}:${tag.id}`;
+          return <label key={key} className="flex items-center gap-1">
+            <input type="checkbox" checked={selectedTags.includes(key)} onChange={(event) => setSelectedTags((current) =>
+              event.target.checked ? [...current, key] : current.filter((value) => value !== key),
+            )} />
+            {tag.label} <span className="text-neutral-500">({tag.entityType})</span>
+          </label>;
+        })}</div>
+      </details>}
       <button className={button} disabled={busy}>Record attempt</button>
     </form>
-    <p>Recording confirms the selected source sighting; it does not submit an application.</p>
+    <p>Classification is manually selected; blank fields remain unknown. Recording confirms the selected source sighting; it does not submit an application. Classification and assessment are captured as an immutable snapshot.</p>
     {snapshotError && <p role="alert">Résumé snapshots unavailable: {snapshotError}</p>}
     {error && <p role="alert">{error}</p>}
   </details>;
@@ -81,6 +141,7 @@ export function ApplicationHistory({ applications, snapshots, snapshotError, onM
       <p>Source: {application.opening.sourceId} · Posting: {application.opening.sourceJobId}{application.opening.requisitionId ? ` · Requisition: ${application.opening.requisitionId}` : ""}</p>
       <p className="break-all"><a className="underline" href={application.opening.sourceUrl} target="_blank" rel="noopener noreferrer">{application.opening.sourceUrl}</a></p>
       {snapshot && <p>Résumé snapshot: {snapshot.label} ({snapshot.id}) · {snapshotError ? "resolution unavailable" : snapshots.some((item) => item.id === snapshot.id) ? "available in this browser" : "unresolved in this browser"}</p>}
+      {application.applicationContext ? <ApplicationContextSummary context={application.applicationContext} /> : <p>Application-time classification and assessment not captured.</p>}
       <details className="mt-2"><summary>Event history ({application.events.length})</summary>
         <ul>{application.events.map((event) => {
           const value = effectiveEvent(event);
@@ -96,6 +157,26 @@ export function ApplicationHistory({ applications, snapshots, snapshotError, onM
       <EventForm applicationId={application.id} onMutation={onMutation} />
     </article>;
   })}</div>;
+}
+
+function ApplicationContextSummary({ context }: { context: NonNullable<Application["applicationContext"]> }) {
+  const { classification, assessmentSnapshot } = context;
+  const assessment = assessmentSnapshot.assessment;
+  const signals = [
+    ["Compensation", assessment.constraints.compensation.state],
+    ["Attainability", assessment.attainability.state],
+    ["Trajectory", assessment.trajectory.state],
+    ["Employer affinity", assessment.employerAffinity.state],
+    ["Lifestyle / access", assessment.lifestyleAccess.state],
+  ];
+  return <details className="mt-2">
+    <summary>Application-time context · {classification.roleFamilyLabel ?? "Role family unknown"}</summary>
+    <p>Career lane: {classification.careerLane ?? "Unknown"} · Tier: {classification.applicationTier ?? "Unknown"} · Seniority: {classification.seniority ?? "Unknown"}</p>
+    <p>Referral: {context.referral} · Application channel: {context.applicationChannel}</p>
+    <p>Tags: {classification.tags.length ? classification.tags.map((tag) => tag.label).join(", ") : "None recorded"}</p>
+    <p>Assessment captured {context.capturedAt} · Search profile v{assessmentSnapshot.searchProfileVersion} · Taxonomy {assessmentSnapshot.taxonomyVersion}</p>
+    <ul>{signals.map(([label, state]) => <li key={label}>{label}: {state}</li>)}</ul>
+  </details>;
 }
 
 function EventForm({ applicationId, targetEventId, onMutation }: {

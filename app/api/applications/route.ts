@@ -2,10 +2,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getApplicationProfileId } from "@/lib/application-history/profile";
 import { ApplicationInputError } from "@/lib/application-history/repository";
+import { ApplicationContextInputError, createApplicationContext } from "@/lib/application-history/context";
 import { applicationRepository } from "@/lib/application-history/runtime";
-import { ApplicationStatusSchema, ResumeSnapshotLinkSchema } from "@/lib/application-history/model";
+import { ApplicationContextInputSchema, ApplicationStatusSchema, ResumeSnapshotLinkSchema } from "@/lib/application-history/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
 import { loadConfiguredSources } from "@/lib/job-discovery/sources";
+import { assessOpportunity } from "@/lib/job-discovery/assessment";
+import { groupOpportunities } from "@/lib/job-discovery/deduplication";
+import { loadSearchStrategy } from "@/lib/search-intelligence/service";
+import { YamlRoleTaxonomyRepository } from "@/lib/taxonomy/repository";
 
 const occurredAt = z.string().datetime({ offset: true }).optional();
 const eventValue = z.discriminatedUnion("type", [
@@ -17,6 +22,7 @@ const requestSchema = z.union([
   z.object({
     action: z.literal("create"), jobId: z.string().min(1), type: z.enum(["STARTED", "SUBMITTED"]),
     occurredAt, resumeSnapshot: ResumeSnapshotLinkSchema.optional(),
+    applicationContext: ApplicationContextInputSchema.optional(),
   }).strict(),
   z.object({ action: z.literal("event"), applicationId: z.string().uuid(), event: z.union([
     eventValue,
@@ -52,12 +58,34 @@ export async function POST(request: Request) {
       const [states, sources] = await Promise.all([discoveryRuntime.repository.sourceStates(), loadConfiguredSources()]);
       const boardId = states.find((source) => source.sourceId === job.sourceId && source.providerId === job.providerId)?.boardId ??
         sources.find((source) => source.id === job.sourceId && source.providerId === job.providerId)?.boardId;
-      const application = await applicationRepository.create(profileId, job, boardId, parsed.data.type, parsed.data.occurredAt, parsed.data.resumeSnapshot);
+      let applicationContext;
+      if (parsed.data.applicationContext) {
+        const [jobs, strategy, taxonomy] = await Promise.all([
+          discoveryRuntime.repository.list(),
+          loadSearchStrategy(profileId),
+          new YamlRoleTaxonomyRepository().load(),
+        ]);
+        const opportunity = groupOpportunities(jobs).find((item) =>
+          item.sightings.some((sighting) => sighting.id === job.id),
+        );
+        const assessment = assessOpportunity(opportunity?.sightings ?? [job], strategy.searchProfile);
+        applicationContext = createApplicationContext(
+          parsed.data.applicationContext,
+          taxonomy,
+          strategy.searchProfile,
+          assessment,
+          new Date().toISOString(),
+        );
+      }
+      const application = await applicationRepository.create(
+        profileId, job, boardId, parsed.data.type, parsed.data.occurredAt,
+        parsed.data.resumeSnapshot, applicationContext,
+      );
       return NextResponse.json(application, { status: 201 });
     }
     return NextResponse.json(await applicationRepository.append(profileId, parsed.data.applicationId, parsed.data.event));
   } catch (error) {
-    if (error instanceof ApplicationInputError || error instanceof z.ZodError) {
+    if (error instanceof ApplicationInputError || error instanceof ApplicationContextInputError || error instanceof z.ZodError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
     throw error;

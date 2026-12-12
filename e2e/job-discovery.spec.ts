@@ -139,6 +139,8 @@ test("persists discovery status through the real API and a failed refresh", asyn
 
 test("records an application and explicitly links a browser-local resume snapshot", async ({ page }) => {
   test.skip(process.env.RESUME_RATT_E2E_PRODUCTION === "true", "Application history is development-only.");
+  const saved = await page.request.patch("/api/job-discovery", { data: { id: "sample:1", status: "saved" } });
+  expect(saved.ok()).toBe(true);
   const store = createInitialResumeDraftStore();
   store.snapshots = [createResumeSnapshot(store.drafts[0]!, [], "unrelated-free-text", "2026-01-01T00:00:00Z", "snapshot-e2e")];
   await page.goto("/job-discovery");
@@ -150,12 +152,23 @@ test("records an application and explicitly links a browser-local resume snapsho
   await page.getByText("Record application attempt").click();
   await page.getByLabel("Application event").selectOption("SUBMITTED");
   await page.getByLabel("Résumé snapshot (optional)").selectOption("snapshot-e2e");
+  await page.getByLabel("Application role family").selectOption("systems-integration");
+  await page.getByLabel("Application career lane").selectOption("bridge");
+  await page.getByLabel("Application tier").selectOption("primary");
+  await page.getByLabel("Referral status").selectOption("YES");
+  await page.getByLabel("Application channel").selectOption("EMPLOYER_SITE");
+  await page.getByText("Descriptive tags (optional, overlapping)").click();
+  await page.getByLabel("Networking (skill)").check();
+  await page.getByLabel("Audio-video over IP (tag)").check();
   await page.getByRole("button", { name: "Record attempt" }).click();
   await expect(page.getByText("Application history: EXACT", { exact: false })).toBeVisible();
   await expect(page.getByText("Reappearance coverage unknown; review", { exact: false })).toBeVisible();
 
   await page.getByRole("button", { name: "Applied", exact: true }).click();
   await expect(page.getByText("available in this browser", { exact: false })).toBeVisible();
+  await expect(page.getByText("Application-time context · Systems Integration")).toBeVisible();
+  await page.getByText("Application-time context · Systems Integration").click();
+  await expect(page.getByText("Referral: YES · Application channel: EMPLOYER_SITE")).toBeVisible();
   await page.getByText("Record application status").click();
   await page.getByLabel("New event").selectOption("REJECTED");
   await page.getByRole("button", { name: "Save event" }).click();
@@ -179,7 +192,28 @@ test("records an application and explicitly links a browser-local resume snapsho
   await expect(page.getByText("unresolved in this browser", { exact: false })).toBeVisible();
   const response = await page.request.get("/api/applications");
   expect(response.ok()).toBe(true);
-  const history = await response.json() as { profileId: string; applications: Array<{ resumeSnapshot?: { id: string } }> };
+  const history = await response.json() as { profileId: string; applications: Array<{
+    resumeSnapshot?: { id: string };
+    applicationContext?: {
+      classification: { roleFamilyId?: string; roleFamilyLabel?: string; tags: Array<{ entityType: string; id: string }> };
+      referral: string;
+      applicationChannel: string;
+      assessmentSnapshot: { assessment: { attainability: { signals: { roleFamily: { state: string } } } } };
+    };
+  }> };
   expect(history.profileId).toBe("synthetic-e2e-user");
   expect(history.applications[0]?.resumeSnapshot?.id).toBe("snapshot-e2e");
+  expect(history.applications[0]?.applicationContext).toMatchObject({
+    classification: {
+      roleFamilyId: "systems-integration",
+      roleFamilyLabel: "Systems Integration",
+      tags: [
+        { entityType: "skill", id: "networking" },
+        { entityType: "tag", id: "av-ip" },
+      ],
+    },
+    referral: "YES",
+    applicationChannel: "EMPLOYER_SITE",
+  });
+  expect(history.applications[0]?.applicationContext?.assessmentSnapshot.assessment.attainability.signals.roleFamily.state).toBe("UNKNOWN");
 });

@@ -22,13 +22,16 @@ describe("search intelligence foundation", () => {
   it("loads the versioned taxonomy and validates all cross-document references", async () => {
     const taxonomy = await new YamlRoleTaxonomyRepository().load();
 
-    expect(taxonomy.taxonomyVersion).toBe("1.0.0");
+    expect(taxonomy.taxonomyVersion).toBe("1.1.0");
     expect(taxonomy.families).toHaveLength(10);
     expect(taxonomy.titles).toContainEqual(
       expect.objectContaining({ id: "forward-deployed-engineer" }),
     );
     expect(taxonomy.skills).toContainEqual(
       expect.objectContaining({ id: "incident-response" }),
+    );
+    expect(taxonomy.tags).toContainEqual(
+      expect.objectContaining({ id: "hardware-software" }),
     );
   });
 

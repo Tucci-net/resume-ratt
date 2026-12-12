@@ -11,6 +11,7 @@ import { loadConfiguredSources } from "@/lib/job-discovery/sources";
 import { applicationRepository } from "@/lib/application-history/runtime";
 import { reviewApplications } from "@/lib/application-history/matching";
 import { getApplicationProfileId } from "@/lib/application-history/profile";
+import { YamlRoleTaxonomyRepository } from "@/lib/taxonomy/repository";
 
 function unavailable() {
   return NextResponse.json(
@@ -24,12 +25,13 @@ export async function GET() {
   const profileId = getDefaultCareerProfileId();
   if (!profileId) return NextResponse.json({ error: "No career profile selected." }, { status: 400 });
   const applicationProfileId = getApplicationProfileId();
-  const [sources, jobs, states, strategy, applications] = await Promise.all([
+  const [sources, jobs, states, strategy, applications, taxonomy] = await Promise.all([
     loadConfiguredSources(),
     discoveryRuntime.repository.list(),
     discoveryRuntime.repository.sourceStates(),
     loadSearchStrategy(profileId),
     applicationProfileId ? applicationRepository.list(applicationProfileId) : Promise.resolve(undefined),
+    new YamlRoleTaxonomyRepository().load(),
   ]);
   const boards = [
     ...states.map((state) => ({
@@ -55,6 +57,15 @@ export async function GET() {
     jobs: evaluated,
     opportunities,
     applications,
+    applicationOptions: {
+      roleFamilies: taxonomy.families.map(({ id, label }) => ({ id, label })),
+      tags: [
+        ...taxonomy.skills.map(({ id, label }) => ({ entityType: "skill" as const, id, label })),
+        ...taxonomy.responsibilities.map(({ id, label }) => ({ entityType: "responsibility" as const, id, label })),
+        ...taxonomy.industries.map(({ id, label }) => ({ entityType: "industry" as const, id, label })),
+        ...taxonomy.tags.map(({ id, label }) => ({ entityType: "tag" as const, id, label })),
+      ],
+    },
     applicationHistoryError: applicationProfileId ? undefined : "Set CAREER_PROFILE_ID to select a profile for application history.",
   });
 }
