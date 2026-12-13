@@ -229,6 +229,7 @@ function flattenValue(value: unknown): string[] {
         ([key, entry]) =>
           key !== "restricted" &&
           key !== "sensitivity" &&
+          key !== "id" &&
           entry !== null &&
           entry !== undefined,
       )

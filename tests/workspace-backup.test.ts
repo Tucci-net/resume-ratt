@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createResumeSnapshot } from "../lib/resume/lifecycle";
+import { parseResumeJson } from "../lib/resume/import";
 import {
   createInitialResumeDraftStore,
   createResumeDraft,
@@ -444,7 +445,7 @@ describe("local workspace backup", () => {
         'Career Library item "claim-1" already exists; the current record was kept.',
         'Evidence Record "evidence-1" already exists; the current record was kept.',
         'Artifact Reference "artifact-1" already exists; the current record was kept.',
-        'Working Draft "default-resume" already exists; the current record was kept.',
+        'Working Draft "default-resume" already exists; the current record was kept and the imported draft was NOT restored.',
         'Submitted Snapshot "snapshot-conflict" already exists; the current record was kept.',
       ]),
     );
@@ -563,6 +564,123 @@ describe("local workspace backup", () => {
       "rollback could not restore",
     );
     expect(values.has(CAREER_LIBRARY_STORAGE_KEY)).toBe(true);
+  });
+
+  describe("restore of an archive whose draft ID collides with a corrupted local draft", () => {
+    const emptyLibrary: CareerLibraryStore = { version: 3, items: [], evidenceRecords: [], artifactReferences: [] };
+
+    function buildArchive() {
+      const raw = readFileSync(path.join(process.cwd(), "tests", "fixtures", "native-workspace-v1.json"), "utf8");
+      const archive = JSON.parse(raw);
+      const draft = archive.data.resumeDrafts.drafts[0];
+      archive.data.resumeDrafts.activeDraftId = "default-resume";
+      draft.id = "default-resume";
+      draft.resume.careerLibraryReferences = [{
+        libraryItemId: "experience-id", type: "experience", section: "experience",
+        relationship: "reference", resumeText: "Engineer — Example", evidenceIds: [],
+      }];
+      const parsed = parseLocalWorkspaceBackup(JSON.stringify(archive));
+      const snapshot = createResumeSnapshot(
+        parsed.resumeDrafts.drafts[0]!,
+        [makeItem("experience-id", "Engineer — Example")],
+        "example", createdAt, "snapshot-1",
+      );
+      return { archive, snapshot };
+    }
+
+    function corruptedLocalStore() {
+      const store = createInitialResumeDraftStore();
+      const local = store.drafts[0]!;
+      return {
+        ...store,
+        drafts: [{
+          ...local,
+          id: "default-resume",
+          name: "Corrupted local",
+          resume: {
+            ...local.resume,
+            experience: [{
+              id: "e9d2ce06", employer: "", jobTitle: "id: e9d2ce06", location: "",
+              startDate: "", endDate: "", currentRole: false, accomplishments: [],
+            }],
+          },
+        }],
+        activeDraftId: "default-resume",
+      };
+    }
+
+    function plan(options?: Parameters<typeof createLocalWorkspaceRestorePlan>[4]) {
+      const { archive, snapshot } = buildArchive();
+      const imported = parseLocalWorkspaceBackup(serializeLocalWorkspaceBackup(
+        emptyLibrary,
+        { ...parseLocalWorkspaceBackup(JSON.stringify(archive)).resumeDrafts, snapshots: [snapshot] },
+        createdAt,
+      ));
+      const local = corruptedLocalStore();
+      return {
+        imported,
+        local,
+        plan: createLocalWorkspaceRestorePlan(emptyLibrary, local, imported, { careerLibraryRaw: null, resumeDraftsRaw: null }, options),
+      };
+    }
+
+    it("archive export documents missing Career Library referents instead of claiming completeness", () => {
+      const { archive, snapshot } = buildArchive();
+      const parsed = parseLocalWorkspaceBackup(JSON.stringify(archive));
+      const exported = JSON.parse(serializeLocalWorkspaceBackup(emptyLibrary, { ...parsed.resumeDrafts, snapshots: [snapshot] }, createdAt)) as { warnings: string[] };
+      expect(exported.warnings).toEqual(expect.arrayContaining([
+        'Working Draft "default-resume" references missing Career Library item "experience-id".',
+        'Submitted Snapshot "snapshot-1" references missing Career Library item "experience-id".',
+      ]));
+    });
+
+    it("reports the collision as skipped, keeps the local draft and active selection, and never overwrites", () => {
+      const { plan: result, local, imported } = plan();
+      expect(result.counts).toMatchObject({ itemsAdded: 0, draftsAdded: 0, snapshotsAdded: 1, conflicts: 1, draftsImportedAsNew: 0 });
+      expect(result.skippedDrafts).toEqual([{ id: "default-resume", name: "Example draft" }]);
+      expect(result.conflicts[0]).toContain("NOT restored");
+      expect(result.resumeDrafts.activeDraftId).toBe("default-resume");
+      expect(result.resumeDrafts.drafts).toEqual(local.drafts);
+      expect(result.missingReferents.join("\n")).toContain('Submitted Snapshot "snapshot-1" references missing Career Library item "experience-id"');
+      expect(imported.resumeDrafts.drafts[0]!.resume.experience[0]).toMatchObject({ employer: "Example", jobTitle: "Engineer" });
+    });
+
+    it("imports the valid draft under a new ID only with explicit approval and keeps semantic fields", () => {
+      const { plan: result, local } = plan({ importConflictingDraftsAsNew: ["default-resume"] });
+      expect(result.counts).toMatchObject({ draftsAdded: 1, draftsImportedAsNew: 1, conflicts: 0 });
+      expect(result.skippedDrafts).toEqual([]);
+      expect(result.resumeDrafts.activeDraftId).toBe("default-resume");
+      expect(result.resumeDrafts.drafts[0]).toEqual(local.drafts[0]);
+      const added = result.resumeDrafts.drafts[1]!;
+      expect(added).toMatchObject({ id: "default-resume-imported", name: "Example draft (imported)" });
+      expect(added.resume.experience[0]).toMatchObject({ id: "experience-id", employer: "Example", jobTitle: "Engineer" });
+      for (const entry of [...added.resume.experience, ...added.resume.education, ...added.resume.projects, ...added.resume.certifications]) {
+        expect(Object.entries(entry).filter(([key, value]) => key !== "id" && value === entry.id)).toEqual([]);
+      }
+    });
+
+    it("flags flattened serialized Career Library records on export and restore", () => {
+      const flattened = makeItem("flat-1", "id: e9d2ce06-85be-4a75-a0b7-5068b6c3bad0\nemployer: Example");
+      const library: CareerLibraryStore = { ...emptyLibrary, items: [flattened] };
+      const exported = JSON.parse(serializeLocalWorkspaceBackup(library, createInitialResumeDraftStore(), createdAt)) as { warnings: string[] };
+      expect(exported.warnings.join("\n")).toContain("flattened serialized record");
+    });
+  });
+});
+
+describe("generic JSON résumé import", () => {
+  it("never turns internal IDs into Career Library text", () => {
+    const candidates = parseResumeJson(JSON.stringify({
+      experience: [{ id: "e9d2ce06-85be-4a75-a0b7-5068b6c3bad0", employer: "Example", jobTitle: "Engineer" }],
+    }));
+    expect(candidates.map((candidate) => candidate.text).join("\n")).not.toMatch(/e9d2ce06|\bid:/i);
+    expect(candidates[0]!.text).toContain("employer: Example");
+  });
+
+  it("rejects native workspace and presentation JSON rather than flattening it", () => {
+    for (const format of ["resume-ratt-local-workspace", "resume-ratt-resume"]) {
+      expect(() => parseResumeJson(JSON.stringify({ format, version: 1, content: { experience: [{ id: "x", employer: "E" }] } }))).toThrow();
+    }
   });
 });
 
