@@ -1070,6 +1070,32 @@ test("routes native workspace import to a structured restore without flattening 
   expect(exported.data).toEqual(JSON.parse(raw).data);
 });
 
+test("restore reports a draft ID collision as skipped and imports under a new ID only when approved", async ({ page }) => {
+  await openCareerLibrary(page);
+  await page.getByLabel("Full name").fill("Existing Local Draft");
+  const input = page.getByLabel("Local workspace backup file");
+  await expect(input).toBeEnabled();
+  const archive = JSON.parse(await readFile("tests/fixtures/native-workspace-v1.json", "utf8"));
+  archive.data.resumeDrafts.drafts[0].id = "default-resume";
+  archive.data.resumeDrafts.activeDraftId = "default-resume";
+  await input.setInputFiles({
+    name: "archive.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(archive)),
+  });
+  const preview = page.getByRole("region", { name: "Restore Preview" });
+  await expect(preview).toContainText("0 Working Drafts");
+  await expect(preview).toContainText("imported draft was NOT restored");
+  await preview.getByRole("checkbox", { name: /Import .*Example draft.* as a new draft/ }).check();
+  await expect(preview).toContainText("1 Working Drafts");
+  await expect(preview).toContainText("will be added as “default-resume-imported”");
+  await preview.getByRole("button", { name: "Apply merge-only restore" }).click();
+  await expect(page.getByLabel("Full name")).toHaveValue("Existing Local Draft");
+  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem("resume-ratt:drafts")!));
+  expect(persisted.activeDraftId).toBe("default-resume");
+  expect(persisted.drafts.map((draft: { id: string }) => draft.id)).toEqual(["default-resume", "default-resume-imported"]);
+  expect(persisted.drafts[0].resume.name).toBe("Existing Local Draft");
+  expect(persisted.drafts[1].resume.experience[0]).toMatchObject({ id: "experience-id", employer: "Example", jobTitle: "Engineer" });
+});
+
 async function openCareerLibrary(
   page: import("@playwright/test").Page,
 ) {

@@ -107,6 +107,11 @@ export function ResumeBuilder() {
   const [restoreError, setRestoreError] = useState("");
   const [restorePlan, setRestorePlan] =
     useState<LocalWorkspaceRestorePlan | null>(null);
+  const [restoreSource, setRestoreSource] = useState<{
+    imported: ReturnType<typeof parseLocalWorkspaceBackup>;
+    current: ReturnType<typeof readLocalWorkspaceForRestore>;
+  } | null>(null);
+  const [draftsImportedAsNew, setDraftsImportedAsNew] = useState<string[]>([]);
   const [targetApplicationId, setTargetApplicationId] = useState("");
   const [snapshotError, setSnapshotError] = useState("");
   const [exportError, setExportError] = useState("");
@@ -354,10 +359,27 @@ export function ResumeBuilder() {
     }
     const imported = parseLocalWorkspaceBackup(contents);
     const current = readLocalWorkspaceForRestore(window.localStorage);
+    setRestoreSource({ imported, current });
+    setDraftsImportedAsNew([]);
     setRestorePlan(createLocalWorkspaceRestorePlan(
       current.careerLibrary, current.resumeDrafts, imported, current.baseline,
     ));
     setRestoreError("");
+  }
+
+  function toggleDraftImportedAsNew(draftId: string, approved: boolean) {
+    if (!restoreSource) return;
+    const next = approved
+      ? [...new Set([...draftsImportedAsNew, draftId])]
+      : draftsImportedAsNew.filter((id) => id !== draftId);
+    setDraftsImportedAsNew(next);
+    setRestorePlan(createLocalWorkspaceRestorePlan(
+      restoreSource.current.careerLibrary,
+      restoreSource.current.resumeDrafts,
+      restoreSource.imported,
+      restoreSource.current.baseline,
+      { importConflictingDraftsAsNew: next },
+    ));
   }
 
   function applyWorkspaceRestore() {
@@ -733,7 +755,7 @@ export function ResumeBuilder() {
               <h3 className="font-medium">Restore Preview</h3>
               <p className="mt-1 text-neutral-600 dark:text-neutral-300">
                 This adds missing IDs only. Existing records and snapshots are
-                kept when IDs conflict.
+                kept when IDs conflict; nothing is overwritten.
               </p>
               <ul className="mt-3 list-disc space-y-1 pl-5">
                 <li>{restorePlan.counts.itemsAdded} Career Library items</li>
@@ -741,8 +763,49 @@ export function ResumeBuilder() {
                 <li>{restorePlan.counts.artifactsAdded} Artifact References</li>
                 <li>{restorePlan.counts.draftsAdded} Working Drafts</li>
                 <li>{restorePlan.counts.snapshotsAdded} Submitted Snapshots</li>
-                <li>{restorePlan.counts.conflicts} existing ID conflicts kept</li>
+                <li>{restorePlan.counts.alreadyPresent} identical records already present (unchanged)</li>
+                <li>{restorePlan.counts.conflicts} existing ID conflicts kept (imported record skipped)</li>
+                <li>{restorePlan.missingReferents.length} referenced records missing from the workspace</li>
               </ul>
+              {(restorePlan.skippedDrafts.length > 0 ||
+                restorePlan.importedDraftsAsNew.length > 0) && (
+                <fieldset
+                  aria-label="Conflicting Working Drafts"
+                  className="mt-3 rounded-md border border-amber-300 p-3 dark:border-amber-800"
+                >
+                  <legend className="px-1 font-medium">
+                    Working Drafts that conflict with existing IDs
+                  </legend>
+                  <p className="text-neutral-600 dark:text-neutral-300">
+                    Unchecked drafts are skipped. Check one to import a copy
+                    under a new ID and name; your current draft stays untouched
+                    and the active draft does not change.
+                  </p>
+                  {[
+                    ...restorePlan.skippedDrafts.map((draft) => ({
+                      id: draft.id,
+                      name: draft.name,
+                      approved: false,
+                    })),
+                    ...restorePlan.importedDraftsAsNew.map((draft) => ({
+                      id: draft.originalId,
+                      name: draft.name,
+                      approved: true,
+                    })),
+                  ].map((draft) => (
+                    <label key={draft.id} className="mt-2 flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={draft.approved}
+                        onChange={(event) =>
+                          toggleDraftImportedAsNew(draft.id, event.target.checked)
+                        }
+                      />
+                      Import &ldquo;{draft.name}&rdquo; ({draft.id}) as a new draft
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               {restorePlan.conflicts.length > 0 && (
                 <ul
                   aria-label="Restore ID conflicts"
@@ -752,6 +815,37 @@ export function ResumeBuilder() {
                     <li key={conflict}>{conflict}</li>
                   ))}
                 </ul>
+              )}
+              {restorePlan.importedDraftsAsNew.length > 0 && (
+                <ul
+                  aria-label="Drafts imported under new IDs"
+                  className="mt-2 list-disc space-y-1 pl-5 text-green-800 dark:text-green-300"
+                >
+                  {restorePlan.importedDraftsAsNew.map((draft) => (
+                    <li key={draft.newId}>
+                      Working Draft &ldquo;{draft.originalId}&rdquo; will be added as &ldquo;{draft.newId}&rdquo;.
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {restorePlan.missingReferents.length > 0 && (
+                <details className="mt-3" role="status">
+                  <summary className="cursor-pointer font-medium">
+                    Incomplete relationships: {restorePlan.missingReferents.length}{" "}
+                    referenced record
+                    {restorePlan.missingReferents.length === 1 ? " is" : "s are"} not
+                    in the workspace. This backup does not contain everything it
+                    refers to.
+                  </summary>
+                  <ul
+                    aria-label="Missing referenced records"
+                    className="mt-1 list-disc space-y-1 pl-5"
+                  >
+                    {restorePlan.missingReferents.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </details>
               )}
               {restorePlan.warnings.length > 0 && (
                 <div className="mt-3" role="status">
