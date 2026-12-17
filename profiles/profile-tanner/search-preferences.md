@@ -1,7 +1,7 @@
 ---
 schemaVersion: 1
 profileId: profile-tanner
-version: 1
+version: 2
 terms: []
 roleFamilyDecisions:
   - roleFamilyId: application-systems
@@ -40,6 +40,10 @@ roleFamilyDecisions:
     status: approved
     rationale: Approved by the user.
     updatedAt: 2026-12-11T16:50:02.081Z
+  - roleFamilyId: forward-deployed-engineering
+    status: approved
+    rationale: Approved by the user.
+    updatedAt: 2026-12-16T20:50:19.124Z
 desiredResponsibilities: []
 negativeKeywords: []
 preferredIndustries: []
