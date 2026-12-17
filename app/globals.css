@@ -13,10 +13,12 @@ body {
 .resume-page-viewport {
   position: relative;
   width: 100%;
+  min-width: 0;
 }
 
 .resume-page-frame {
   position: relative;
+  min-width: 0;
 }
 
 .resume-page-stack {

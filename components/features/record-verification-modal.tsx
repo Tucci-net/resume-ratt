@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import type { EmployerAttestation, NormalizedJob, VerificationObservation } from "@/lib/job-discovery/model";
 
 export type VerificationSubmission = {
@@ -37,6 +37,7 @@ export function RecordVerificationModal({ job, isOpen, onClose, onSubmit, correc
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (isOpen) {
@@ -105,13 +106,14 @@ export function RecordVerificationModal({ job, isOpen, onClose, onSubmit, correc
   return (
     <dialog
       ref={dialogRef}
-      className="rounded-lg border border-neutral-200 p-6 shadow-lg backdrop:bg-black/50 dark:border-neutral-800 dark:bg-neutral-900"
+      aria-labelledby={titleId}
+      className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-lg border border-neutral-200 p-4 shadow-lg backdrop:bg-black/50 sm:p-6 dark:border-neutral-800 dark:bg-neutral-900"
       onClose={handleClose}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <h2 className="text-xl font-semibold">{job.companyName}</h2>
-          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">{job.title}</p>
+          <h2 id={titleId} className="break-words text-xl font-semibold">{job.companyName}</h2>
+          <p className="mt-1 break-words text-sm text-neutral-600 dark:text-neutral-400">{job.title}</p>
           {correctsEventId && <p className="mt-1 text-sm">Correcting observation {correctsEventId}; the original remains in history.</p>}
         </div>
 
