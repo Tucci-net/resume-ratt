@@ -948,9 +948,9 @@ export function ResumeBuilder() {
         </div>
       </div>
 
-      <div className="resume-builder-layout grid items-start gap-6 xl:grid-cols-2">
+      <div className="resume-builder-layout grid min-w-0 items-start gap-6 xl:grid-cols-2">
         <section
-          className="resume-editor-panel"
+          className="resume-editor-panel min-w-0"
           aria-label="Resume editor"
         >
           <div className="resume-editor-surface">
@@ -1144,7 +1144,7 @@ export function ResumeBuilder() {
           />
         </section>
 
-        <div>
+        <div className="min-w-0">
           <ResumeDocument
             resume={resume}
             sections={sections}

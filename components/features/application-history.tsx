@@ -138,7 +138,7 @@ export function ApplicationHistory({ applications, snapshots, snapshotError, onM
       <h2 className="text-lg font-semibold">{application.opening.title}</h2>
       <p>{application.opening.employerName}{application.opening.location ? ` · ${application.opening.location}` : ""}</p>
       <p>Application: {application.id} · Status: {state.status}</p>
-      <p>Source: {application.opening.sourceId} · Posting: {application.opening.sourceJobId}{application.opening.requisitionId ? ` · Requisition: ${application.opening.requisitionId}` : ""}</p>
+      <p className="break-all">Source: {application.opening.sourceId} · Posting: {application.opening.sourceJobId}{application.opening.requisitionId ? ` · Requisition: ${application.opening.requisitionId}` : ""}</p>
       <p className="break-all"><a className="underline" href={application.opening.sourceUrl} target="_blank" rel="noopener noreferrer">{application.opening.sourceUrl}</a></p>
       {snapshot && <p>Résumé snapshot: {snapshot.label} ({snapshot.id}) · {snapshotError ? "resolution unavailable" : snapshots.some((item) => item.id === snapshot.id) ? "available in this browser" : "unresolved in this browser"}</p>}
       {application.applicationContext ? <ApplicationContextSummary context={application.applicationContext} /> : <p>Application-time classification and assessment not captured.</p>}

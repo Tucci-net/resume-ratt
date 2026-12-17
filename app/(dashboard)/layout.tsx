@@ -7,11 +7,11 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="dashboard-layout flex min-h-screen">
+    <div className="dashboard-layout flex min-h-screen flex-col lg:flex-row">
       <Suspense fallback={null}>
         <DashboardSidebar />
       </Suspense>
-      <div className="flex-1">{children}</div>
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }

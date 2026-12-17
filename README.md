@@ -8,15 +8,14 @@ live preview and browser-based printing.
 1. Install Node.js and pnpm; this setup was verified with Node.js 26.13.1 and
    pnpm 11.13.1. From the repository root, run `pnpm install` if dependencies
    are not already installed.
-2. In PowerShell, from the repository root, start the app with:
+2. In PowerShell, from the repository root, select your local profile
+   and start the development server:
 
    ```powershell
-   $env:CAREER_PROFILE_ID='profile-tanner'; $env:JOB_DISCOVERY_SOURCES_FILE='profiles\profile-tanner-job-sources.yaml'; pnpm dev
-   ```
-
-   This explicitly selects Tanner's profile for application history and the
-   existing one-board source configuration. No sign-in or database secrets are
-   needed for this local workflow.
+   $profileId = 'profile-name'
+   $env:CAREER_PROFILE_ID = $profileId
+   $env:JOB_DISCOVERY_SOURCES_FILE = "profiles\$profileId-job-sources.yaml"
+   pnpm dev
 3. Open [Job Discovery](http://localhost:3000/job-discovery). If port 3000 is
    occupied, use the local URL printed in the terminal. Click **Refresh Jobs**
    to contact the enabled board; the inbox may initially be empty.
@@ -24,12 +23,6 @@ live preview and browser-based printing.
    application attempt** on a sighting to record an attempt; this does not
    submit an application.
 5. To stop the app, press **Ctrl+C** in the terminal running it.
-
-## TOMORROW HANDOFF
-
-**Done:** freshness, reversible read-time deduplication, employer-source
-verification, read-time multidimensional assessment, profile-scoped manual
-application tracking, and the Applied/history view.
 
 **Known limitations:**
 - Submitted jobs are not automatically suppressed because reliable

@@ -241,7 +241,7 @@ export function JobDiscoveryInbox() {
         {opportunity.assessment ? <AssessmentSummary assessment={opportunity.assessment} /> : <p className="mt-2 text-sm">Assessment unavailable; legacy results are shown below.</p>}
         {opportunity.sightings.length > 1 && opportunity.sightings.some(({ match }) => match.freshness.review === "CONFLICT") && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">At least one sighting has closure evidence; review all sources before applying.</p>}
         {opportunity.sightings.map(({ job, match }) => <section key={job.id} aria-label={`Sighting ${job.sourceId}: ${job.sourceJobId}`} className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-        <p className="text-sm font-medium">Source: {job.sourceId} ({job.providerId}) · Job ID: {job.sourceJobId} · Status: {job.status}</p>
+        <p className="break-all text-sm font-medium">Source: {job.sourceId} ({job.providerId}) · Job ID: {job.sourceJobId} · Status: {job.status}</p>
         {job.employerId && <p className="text-sm">Employer ID: {job.employerId}</p>}
         {job.requisitionId && <p className="text-sm">Requisition ID: {job.requisitionId}{job.requisitionEvidence ? ` · Issuer: ${job.requisitionEvidence.namespace} · Field: ${job.requisitionEvidence.sourceField} · Observed: ${job.requisitionEvidence.observedAt}` : " (unscoped historical evidence)"}</p>}
         {job.requisitionEvidence && <p className="text-sm break-all">Raw requisition: {job.requisitionEvidence.rawValue} · <a className="underline" href={job.requisitionEvidence.sourceUrl} target="_blank" rel="noopener noreferrer">Source</a></p>}
