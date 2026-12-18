@@ -55,6 +55,7 @@ writeFileSync(
     }],
     jobs: [{
       id: "sample:1", companyName: "Example", title: "Product Reliability Engineer",
+      description: "Build reliable services with TypeScript and improve platform observability.",
       providerId: "greenhouse", sourceId: "sample", sourceJobId: "1",
       sourceUrl: "https://example.com/job", applyUrl: "https://example.com/job",
       discoveredAt: "2026-01-02T00:00:00Z", lastSeenAt: "2026-01-02T00:00:00Z",

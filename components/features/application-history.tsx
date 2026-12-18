@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { activeEvents, applicationState, effectiveEvent } from "@/lib/application-history/model";
 import type { Application, ApplicationContextInput, ApplicationStatus, EventValue } from "@/lib/application-history/model";
 
-export type SnapshotOption = { id: string; label: string };
+export type SnapshotOption = { id: string; label: string; targetApplicationId: string };
 export type ClassificationOptions = {
   roleFamilies: Array<{ id: string; label: string }>;
   tags: Array<{ entityType: "skill" | "responsibility" | "industry" | "tag"; id: string; label: string }>;
@@ -25,8 +25,8 @@ function valueFor(choice: EventChoice, occurredAt: string): EventValue {
     : { type: "STATUS_RECORDED", status: choice, occurredAt: date };
 }
 
-export function RecordApplication({ jobId, snapshots, snapshotError, classificationOptions, onMutation }: {
-  jobId: string; snapshots: SnapshotOption[]; snapshotError: string; classificationOptions?: ClassificationOptions;
+export function RecordApplication({ jobId, snapshots, snapshotsLoaded, snapshotError, classificationOptions, onMutation }: {
+  jobId: string; snapshots: SnapshotOption[]; snapshotsLoaded: boolean; snapshotError: string; classificationOptions?: ClassificationOptions;
   onMutation: (mutation: ApplicationMutation) => Promise<void>;
 }) {
   const [type, setType] = useState<"STARTED" | "SUBMITTED">("STARTED");
@@ -41,6 +41,14 @@ export function RecordApplication({ jobId, snapshots, snapshotError, classificat
   const [applicationChannel, setApplicationChannel] = useState<"EMPLOYER_SITE" | "JOB_BOARD" | "RECRUITER" | "OTHER" | "UNKNOWN">("UNKNOWN");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const autoSelectedSnapshotForJob = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!snapshotsLoaded || autoSelectedSnapshotForJob.current === jobId) return;
+    autoSelectedSnapshotForJob.current = jobId;
+    const matchingSnapshot = snapshots.find((snapshot) => snapshot.targetApplicationId === jobId);
+    if (matchingSnapshot) setSnapshotId(matchingSnapshot.id);
+  }, [jobId, snapshots, snapshotsLoaded]);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");

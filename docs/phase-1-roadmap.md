@@ -237,5 +237,47 @@ pnpm test:e2e
 Remove-Item Env:\RESUME_RATT_E2E_DEVELOPMENT
 ```
 
-The existing Saved Job → evidence selection → tailored Working Draft boundary
-is intentionally outside Phase 1.
+The original Phase 1 acceptance criteria intentionally exclude the Saved Job → evidence selection → tailored Working Draft boundary. 
+
+### Target contract
+
+- An individual stored Discovery sighting links to the resume editor with its
+  exact stored job ID. The editor resolves and displays employer, title,
+  source, and available description; a missing description is disclosed.
+- The user explicitly creates a separate job-specific Working Draft by
+  duplicating the active draft. The source draft and Career Library remain
+  unchanged.
+- Existing tag/skill overlap logic presents candidate items and the exact
+  matching job text field. Each suggestion displays claim and linked Evidence
+  Record verification states. Matches are suggestions, not qualification
+  verdicts; inserting an item remains an explicit user action.
+- Existing editing, ATS review, preview, export, and snapshot behavior is
+  reused. A selected job's exact ID is automatically used as the snapshot
+  target.
+- The existing application form automatically selects a browser-local snapshot
+  with the same target job ID when one is available. The application is still
+  manually recorded against the selected stored sighting; no employer
+  submission occurs.
+- The selected job and job-specific draft remain resolvable after reload.
+  Existing draft persistence and snapshot immutability are preserved.
+
+### Acceptance tests
+
+Cover the synthetic Discovery-to-application journey; exact job ID continuity;
+original draft and Career Library immutability; explicit evidence insertion
+and provenance; job-specific draft persistence after reload; export content
+matching the reviewed draft; snapshot target and evidence provenance; automatic
+snapshot selection; application opening and snapshot linkage; and existing
+manual application-history behavior.
+
+This follow-up does not add pasted/manual job ingestion, structured
+requirements extraction, qualification scoring, generated claims, automatic
+application submission, or later-phase functionality.
+
+### Completion
+
+The selected-job workflow and regression coverage are implemented. The full
+unit suite (157 passed, 2 skipped), affected E2E suites (28 passed), changed
+file lint, typecheck, and production build pass. Repository-wide lint still
+reports an existing `no-explicit-any` error in `tests/job-discovery.test.ts`;
+that unrelated file was not changed.

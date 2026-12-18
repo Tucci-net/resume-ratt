@@ -221,7 +221,8 @@ export function useResumeDrafts() {
     });
   }, []);
 
-  const duplicateActiveDraft = useCallback(() => {
+  const duplicateActiveDraft = useCallback((name?: string) => {
+    const id = crypto.randomUUID();
     setStore((current) => {
       const original = current.drafts.find(
         (draft) => draft.id === current.activeDraftId,
@@ -229,8 +230,8 @@ export function useResumeDrafts() {
       if (!original) return current;
       const duplicate: ResumeDraft = {
         ...structuredClone(original),
-        id: crypto.randomUUID(),
-        name: `${original.name} copy`.slice(0, 100),
+        id,
+        name: name?.trim().slice(0, 100) || `${original.name} copy`.slice(0, 100),
         updatedAt: new Date().toISOString(),
         revision: 1,
       };
@@ -241,6 +242,7 @@ export function useResumeDrafts() {
       };
       return next;
     });
+    return id;
   }, []);
 
   const renameActiveDraft = useCallback(

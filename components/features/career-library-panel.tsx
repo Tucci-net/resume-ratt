@@ -20,6 +20,8 @@ import {
 } from "@/lib/career-library/persistence";
 import { proposeCareerLibraryVariant } from "@/lib/resume/lifecycle";
 import { splitResumeItems } from "@/lib/resume/format";
+import { findEvidenceOverlap } from "@/lib/tailoring/matching";
+import type { NormalizedJob } from "@/lib/job-discovery/model";
 import {
   isNativeWorkspaceBackup,
   parseResumeJson,
@@ -83,12 +85,14 @@ export function CareerLibraryPanel({
   draftId,
   careerLibrary,
   onWorkspaceImport,
+  selectedJob,
 }: {
   resume: ResumeContent;
   setResume: Dispatch<SetStateAction<ResumeContent>>;
   draftId: string;
   careerLibrary: ReturnType<typeof useCareerLibrary>;
   onWorkspaceImport: (contents: string) => void;
+  selectedJob?: NormalizedJob;
 }) {
   const {
     items,
@@ -1350,6 +1354,7 @@ export function CareerLibraryPanel({
                       <CareerLibraryItemCard
                         item={item}
                         evidenceRecords={evidenceRecords}
+                        selectedJob={selectedJob}
                         onEvidenceStatus={(id, verificationStatus) =>
                           updateEvidenceRecord(id, { verificationStatus })
                         }
@@ -1784,6 +1789,7 @@ function isLocalOnlyArtifactUri(value: string): boolean {
 function CareerLibraryItemCard({
   item,
   evidenceRecords,
+  selectedJob,
   onEvidenceStatus,
   onArchiveEvidence,
   onUpdate,
@@ -1792,6 +1798,7 @@ function CareerLibraryItemCard({
 }: {
   item: CareerLibraryItem;
   evidenceRecords: EvidenceRecord[];
+  selectedJob?: NormalizedJob;
   onEvidenceStatus: (
     id: string,
     status: EvidenceVerificationStatus,
@@ -1810,6 +1817,7 @@ function CareerLibraryItemCard({
   const [relationship, setRelationship] =
     useState<"copy" | "reference">("copy");
   const [selectedVariantId, setSelectedVariantId] = useState("");
+  const overlaps = selectedJob ? findEvidenceOverlap(selectedJob, item) : [];
 
   useEffect(() => setResumeText(item.canonicalText), [item.canonicalText]);
 
@@ -1913,6 +1921,42 @@ function CareerLibraryItemCard({
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
           Restricted evidence · excluded by default during résumé import review.
         </p>
+      )}
+      {overlaps.length > 0 && (
+        <aside className="mt-3 rounded-md border border-blue-200 bg-blue-50/50 p-3 text-sm dark:border-blue-900 dark:bg-blue-950/20">
+          <p className="font-medium">Suggested overlap for {selectedJob?.title}</p>
+          <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-300">
+            These text matches are suggestions only, not a qualification verdict. Select Add to resume only after reviewing the claim.
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+            {overlaps.map((overlap, index) => (
+              <li key={`${overlap.source}-${overlap.value}-${overlap.jobField}-${index}`}>
+                {overlap.source}: “{overlap.value}” appears in the job {overlap.jobField}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs">
+            Career Library claim status: {item.verificationStatus}
+          </p>
+          {(item.evidenceIds ?? []).length === 0 ? (
+            <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-300">
+              No linked Evidence Records.
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-1 text-xs">
+              {(item.evidenceIds ?? []).map((id) => {
+                const record = evidenceRecords.find((entry) => entry.id === id);
+                return (
+                  <li key={id}>
+                    {record
+                      ? `${record.label}: ${record.verificationStatus}${record.archivedAt ? " · archived" : ""}`
+                      : `Missing Evidence Record: ${id}`}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </aside>
       )}
       <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
         <h4 className="text-sm font-medium">Linked Evidence Records</h4>
