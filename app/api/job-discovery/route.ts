@@ -20,7 +20,7 @@ function unavailable() {
   );
 }
 
-export async function GET() {
+async function getInboxResponse() {
   if (process.env.NODE_ENV !== "development") return unavailable();
   const profileId = getDefaultCareerProfileId();
   if (!profileId) return NextResponse.json({ error: "No career profile selected." }, { status: 400 });
@@ -70,6 +70,18 @@ export async function GET() {
   });
 }
 
+export async function GET(request: Request) {
+  if (process.env.NODE_ENV !== "development") return unavailable();
+  const jobId = new URL(request.url).searchParams.get("jobId");
+  if (jobId !== null) {
+    if (!jobId.trim()) return NextResponse.json({ error: "A job ID is required." }, { status: 400 });
+    const job = await discoveryRuntime.repository.get(jobId);
+    if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
+    return NextResponse.json(NormalizedJobSchema.parse(job));
+  }
+  return getInboxResponse();
+}
+
 export async function POST() {
   if (process.env.NODE_ENV !== "development") return unavailable();
   const sources = await loadConfiguredSources();
@@ -81,7 +93,7 @@ export async function POST() {
     }
     throw error;
   }
-  return GET();
+  return getInboxResponse();
 }
 
 const updateRequestSchema = z.union([
@@ -132,7 +144,7 @@ export async function PATCH(request: Request) {
   } else {
     await discoveryRuntime.repository.setPull(result.data.id, result.data.pull, result.data.pull_reason);
   }
-  return GET();
+  return getInboxResponse();
 }
 
 export async function PUT(request: Request) {

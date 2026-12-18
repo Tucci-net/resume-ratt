@@ -16,6 +16,7 @@ live preview and browser-based printing.
    $env:CAREER_PROFILE_ID = $profileId
    $env:JOB_DISCOVERY_SOURCES_FILE = "profiles\$profileId-job-sources.yaml"
    pnpm dev
+   ```
 3. Open [Job Discovery](http://localhost:3000/job-discovery). If port 3000 is
    occupied, use the local URL printed in the terminal. Click **Refresh Jobs**
    to contact the enabled board; the inbox may initially be empty.
@@ -40,28 +41,93 @@ live preview and browser-based printing.
 
 ## Project status
 
-**Current milestone: Phase 1 acceptance and evidence foundation**
+**Current development milestone:** Phase 1D-4 — Selected-job tailoring
+(implemented locally; validation and commit pending).
+
+**Next planned milestone: Phase 2A Alpha — Pasted job descriptions.**
+
 ## Roadmap
 
-### Phase 0 — Foundation
-- [x] **0A Alpha** — Resume editor proof of concept
-- [x] **0B Bravo** — Career Library and canonical records
-- [x] **0C Charlie** — Import workflow, reconciliation, architecture cleanup
-- [x] **0D Delta** — Lifecycle hardening, submitted snapshots, E2E validation
-- [x] **0E Echo** — Full Resume Lifecycle implementation, Clean PDF Rendering
+<details>
+<summary>Phase 0 — Foundation (completed milestones; 0B-1 history unresolved)</summary>
 
-### Phase 1 — Evidence & Portability
+- [x] **0A Alpha** — Resume editor proof of concept
+  - Related history: [`e8d8dba`](https://github.com/tucci-net/resume-ratt/commit/e8d8dba),
+    the initial release; its commit message does not identify it as 0A.
+- [x] **0B Bravo** — Career Library and canonical records
+  - Related history: [`145bb8f`](https://github.com/tucci-net/resume-ratt/commit/145bb8f),
+    the Markdown database overhaul; its commit message does not identify it as 0B.
+  - **0B-1** — Historical subphase retained in the hierarchy. Its title,
+    scope, completion status, and commit mapping are unresolved in the
+    available history.
+- [x] **0C Charlie** — Import workflow, reconciliation, architecture cleanup
+  - The exact phase-to-commit mapping is unresolved.
+- [x] **0D Delta** — Lifecycle hardening, submitted snapshots, E2E validation
+  - Commit: [`ba7229e`](https://github.com/tucci-net/resume-ratt/commit/ba7229e),
+    explicitly labeled Phase 0D.
+- [x] **0E Echo** — Full Resume Lifecycle implementation, Clean PDF Rendering
+  - Commit: [`cdc6820`](https://github.com/tucci-net/resume-ratt/commit/cdc6820),
+    explicitly labeled 0E Echo.
+
+**Historical ambiguity:** [`f1e37e8`](https://github.com/tucci-net/resume-ratt/commit/f1e37e8)
+is titled “Phase 0.2 beta” and describes data-architecture and import work.
+The available history does not establish whether it maps to 0B-1 or 0C, so
+it is not assigned to either milestone.
+
+</details>
+
+<details>
+<summary>Phase 1 — Evidence & Portability (original milestones complete; 1D-4 follow-up in progress)</summary>
+
 - [x] **1A Alpha** — Evidence records, provenance, verification states
+  - Commits: [`41fd238`](https://github.com/tucci-net/resume-ratt/commit/41fd238),
+    [`79f74e6`](https://github.com/tucci-net/resume-ratt/commit/79f74e6), and
+    [`8ee613a`](https://github.com/tucci-net/resume-ratt/commit/8ee613a).
 - [x] **1B Bravo** — Approved wording variants and artifact references
+  - Commits: [`ddffb3b`](https://github.com/tucci-net/resume-ratt/commit/ddffb3b),
+    [`d05e15f`](https://github.com/tucci-net/resume-ratt/commit/d05e15f), and
+    [`49fc93a`](https://github.com/tucci-net/resume-ratt/commit/49fc93a).
 - [x] **1C Charlie** — Export contracts and local workspace backup
+  - Related, non-phase-labeled commit:
+    [`39fa3ed`](https://github.com/tucci-net/resume-ratt/commit/39fa3ed),
+    which adds local workspace backup export contracts.
+  - Commits explicitly labeled 1C or 1C-2 through 1C-8:
+    [`4f592d6`](https://github.com/tucci-net/resume-ratt/commit/4f592d6),
+    [`2ddd532`](https://github.com/tucci-net/resume-ratt/commit/2ddd532),
+    [`336c413`](https://github.com/tucci-net/resume-ratt/commit/336c413),
+    [`6fda329`](https://github.com/tucci-net/resume-ratt/commit/6fda329),
+    [`9709cf0`](https://github.com/tucci-net/resume-ratt/commit/9709cf0),
+    [`b17e880`](https://github.com/tucci-net/resume-ratt/commit/b17e880),
+    [`382d46c`](https://github.com/tucci-net/resume-ratt/commit/382d46c), and
+    [`1d0e970`](https://github.com/tucci-net/resume-ratt/commit/1d0e970).
+  - [`1af818b`](https://github.com/tucci-net/resume-ratt/commit/1af818b) is
+    titled “IC-9 Dogfood Testing and revalidating”; its exact mapping to 1C-9
+    is unresolved.
 - [x] **1D Delta** — Round-trip and evidence/export hardening
+  - Foundation commit:
+    [`af64e9e`](https://github.com/tucci-net/resume-ratt/commit/af64e9e).
+  - Related restore commit:
+    [`c8b3210`](https://github.com/tucci-net/resume-ratt/commit/c8b3210),
+    which adds validated merge-only workspace restore.
+  - [x] **1D-1** — Commit titled “Dogfood test inst”
+    ([`f04bb8f`](https://github.com/tucci-net/resume-ratt/commit/f04bb8f));
+    the recorded title is incomplete.
+  - [x] **1D-2** — Commit titled “Established auth and security strut/ plans”
+    ([`f828d09`](https://github.com/tucci-net/resume-ratt/commit/f828d09)).
+  - [x] **1D-3** — Responsive baseline and accessibility hardening
+    ([`810e33c`](https://github.com/tucci-net/resume-ratt/commit/810e33c));
+    regression coverage
+    ([`d0b0dc8`](https://github.com/tucci-net/resume-ratt/commit/d0b0dc8)).
+  - **Current 1D-4 additive follow-up** — Selected-job tailoring; implemented locally, with validation and commit pending.
 
 See [Phase 1 acceptance criteria](./docs/phase-1-roadmap.md) for the current
-contracts, scope, and milestone validation requirements. Phase 1 does not
-include Saved Job → Tailored Draft functionality.
+contracts, scope, and milestone validation requirements. The original Phase 1
+acceptance criteria remain unchanged; 1D-4 is an additive follow-up.
+
+</details>
 
 ### Phase 2 — Job Ingestion
-- [ ] **2A Alpha** — Pasted job descriptions
+- [ ] **2A Alpha** — Pasted job descriptions (next planned milestone)
 - [ ] **2B Bravo** — Structured requirement extraction
 - [ ] **2C Charlie** — URL ingestion and source provenance
 - [ ] **2D Delta** — Freshness, normalization, and ingestion hardening
@@ -523,3 +589,15 @@ $env:RESUME_RATT_E2E_DEVELOPMENT = "true"
 pnpm test:e2e
 Remove-Item Env:\RESUME_RATT_E2E_DEVELOPMENT
 ```
+
+### CI/CD history
+
+- [`e8d8dba`](https://github.com/tucci-net/resume-ratt/commit/e8d8dba) added
+  `.github/workflows/ci.yml`, which ran on pushes and pull requests to `main`
+  using Node.js 22 and executed frozen pnpm installation, lint, typecheck,
+  unit tests, and build.
+- [`a387fb5`](https://github.com/tucci-net/resume-ratt/commit/a387fb5) removed
+  that workflow. No replacement GitHub Actions workflow currently exists; CI
+  is not currently active in this repository.
+- The reachable Git history contains no merge commits; milestone references
+  above point to the verified commits in the linear history.

@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { pdf } from "@react-pdf/renderer";
+import { z } from "zod";
 import { AccordionSection } from "@/components/features/accordion-section";
 import { AtsSafePreview } from "@/components/features/ats-safe-preview";
 import { CareerLibraryPanel } from "@/components/features/career-library-panel";
@@ -28,6 +29,8 @@ import {
   INITIAL_RESUME,
   RESUME_FONTS,
 } from "@/lib/resume/model";
+import { NormalizedJobSchema } from "@/lib/job-discovery/model";
+import type { NormalizedJob } from "@/lib/job-discovery/model";
 import type {
   ResumeContent,
   ResumeFontOption,
@@ -113,10 +116,16 @@ export function ResumeBuilder() {
   } | null>(null);
   const [draftsImportedAsNew, setDraftsImportedAsNew] = useState<string[]>([]);
   const [targetApplicationId, setTargetApplicationId] = useState("");
+  const [selectedJobId, setSelectedJobId] = useState("");
+  const [requestedDraftId, setRequestedDraftId] = useState("");
+  const [tailoringDraftId, setTailoringDraftId] = useState("");
+  const [selectedJob, setSelectedJob] = useState<NormalizedJob | null>(null);
+  const [selectedJobError, setSelectedJobError] = useState("");
   const [snapshotError, setSnapshotError] = useState("");
   const [exportError, setExportError] = useState("");
   const [selectedSnapshotId, setSelectedSnapshotId] = useState("");
   const googleFontReady = useRef<Promise<void>>(Promise.resolve());
+  const restoredDraftSelection = useRef(false);
   const resume = activeDraft?.resume ?? INITIAL_RESUME;
   const staleReferences = getStaleResumeReferences(
     resume,
@@ -149,8 +158,11 @@ export function ResumeBuilder() {
 
   function submitResume() {
     try {
+      if (selectedJobId && (!selectedJob || activeDraft?.id !== tailoringDraftId)) {
+        throw new Error("Create or select the job-specific Working Draft before saving its snapshot.");
+      }
       const snapshot = submitActiveDraft(
-        targetApplicationId,
+        selectedJobId || targetApplicationId,
         careerLibrary.items,
         careerLibrary.artifactReferences,
       );
@@ -166,6 +178,65 @@ export function ResumeBuilder() {
   useEffect(() => {
     setDraftNameInput(activeDraft?.name ?? "");
   }, [activeDraft?.id, activeDraft?.name]);
+
+  useEffect(() => {
+    const parameters = new URLSearchParams(window.location.search);
+    const jobId = parameters.get("jobId");
+    const draftId = parameters.get("draftId");
+    if (!jobId) return;
+
+    setSelectedJobId(jobId);
+    if (draftId) setRequestedDraftId(draftId);
+    let cancelled = false;
+    void fetch(`/api/job-discovery?jobId=${encodeURIComponent(jobId)}`, {
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const payload: unknown = await response.json();
+        if (!response.ok) {
+          const message = z.object({ error: z.string() }).safeParse(payload);
+          throw new Error(message.success ? message.data.error : `Job lookup failed (${response.status}).`);
+        }
+        return NormalizedJobSchema.parse(payload);
+      })
+      .then((job) => {
+        if (job.id !== jobId) throw new Error("The resolved posting does not match the selected job ID.");
+        if (!cancelled) setSelectedJob(job);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setSelectedJobError(error instanceof Error ? error.message : "The selected job could not be loaded.");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isLoaded || !requestedDraftId || restoredDraftSelection.current) return;
+    restoredDraftSelection.current = true;
+    if (!store.drafts.some((draft) => draft.id === requestedDraftId)) {
+      setSelectedJobError("The job-specific Working Draft in this link is not available in this browser.");
+      return;
+    }
+    setTailoringDraftId(requestedDraftId);
+    if (activeDraft?.id !== requestedDraftId) selectDraft(requestedDraftId);
+  }, [activeDraft?.id, isLoaded, requestedDraftId, selectDraft, store.drafts]);
+
+  function createJobSpecificDraft() {
+    if (!selectedJob) return;
+    const draftId = duplicateActiveDraft(
+      `${selectedJob.companyName} - ${selectedJob.title}`,
+    );
+    setTailoringDraftId(draftId);
+    restoredDraftSelection.current = true;
+    const parameters = new URLSearchParams(window.location.search);
+    parameters.set("jobId", selectedJob.id);
+    parameters.set("draftId", draftId);
+    window.history.replaceState(null, "", `${window.location.pathname}?${parameters.toString()}`);
+  }
 
   useEffect(() => {
     uploadedFontsRef.current = uploadedFonts;
@@ -508,6 +579,46 @@ export function ResumeBuilder() {
       aria-busy={!isLoaded || !careerLibrary.isLoaded}
     >
       <div className="resume-builder-header mb-6">
+        {selectedJobId && (
+          <section
+            aria-label="Selected job"
+            className="mb-5 rounded-lg border border-blue-200 bg-blue-50/50 p-4 text-sm dark:border-blue-900 dark:bg-blue-950/20"
+          >
+            <p className="font-medium text-blue-800 dark:text-blue-200">Selected job</p>
+            {selectedJobError ? (
+              <p role="alert" className="mt-2">{selectedJobError}</p>
+            ) : selectedJob ? (
+              <>
+                <h2 className="mt-2 text-lg font-semibold">{selectedJob.companyName} · {selectedJob.title}</h2>
+                <p className="mt-1">Source: {selectedJob.sourceId} ({selectedJob.providerId})</p>
+                <p className="mt-1 break-all">Job ID: <code>{selectedJob.id}</code></p>
+                <div className="mt-3 whitespace-pre-wrap border-t border-blue-200 pt-3 dark:border-blue-900">
+                  <p className="font-medium">Available job description</p>
+                  <p className="mt-1">{selectedJob.description?.trim() || "No job description was included in this posting."}</p>
+                </div>
+                {tailoringDraftId === activeDraft.id ? (
+                  <p role="status" className="mt-3">Job-specific Working Draft: {activeDraft.name}</p>
+                ) : (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={createJobSpecificDraft}
+                      disabled={!isLoaded || !selectedJob}
+                      className="rounded-md bg-blue-700 px-3 py-2 font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+                    >
+                      Create job-specific draft
+                    </button>
+                    <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">
+                      Creates a separate copy of the active draft. The original remains unchanged.
+                    </p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p role="status" className="mt-2">Loading selected job…</p>
+            )}
+          </section>
+        )}
         <div>
           <p className="text-sm font-medium text-blue-600 dark:text-blue-400">
             Working Draft
@@ -555,7 +666,7 @@ export function ResumeBuilder() {
           </button>
           <button
             type="button"
-            onClick={duplicateActiveDraft}
+            onClick={() => duplicateActiveDraft()}
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
             Duplicate
@@ -885,19 +996,26 @@ export function ResumeBuilder() {
           </p>
         )}
         <div className="mt-4 flex flex-wrap items-end gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-          <label className="min-w-[14rem] flex-1 text-sm font-medium">
-            Target job / application ID
-            <input
-              aria-label="Target job or application ID"
-              value={targetApplicationId}
-              onChange={(event) => setTargetApplicationId(event.target.value)}
-              className={INPUT_CLASS}
-              placeholder="Application identifier"
-            />
-          </label>
+          {selectedJobId ? (
+            <p className="min-w-[14rem] flex-1 text-sm">
+              Snapshot target job ID: <code className="break-all">{selectedJobId}</code>
+            </p>
+          ) : (
+            <label className="min-w-[14rem] flex-1 text-sm font-medium">
+              Target job / application ID
+              <input
+                aria-label="Target job or application ID"
+                value={targetApplicationId}
+                onChange={(event) => setTargetApplicationId(event.target.value)}
+                className={INPUT_CLASS}
+                placeholder="Application identifier"
+              />
+            </label>
+          )}
           <button
             type="button"
             onClick={submitResume}
+            disabled={Boolean(selectedJobId && (!selectedJob || activeDraft.id !== tailoringDraftId))}
             className="rounded-md border border-blue-600 bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
             Mark as submitted
@@ -1141,6 +1259,7 @@ export function ResumeBuilder() {
             draftId={activeDraft.id}
             careerLibrary={careerLibrary}
             onWorkspaceImport={prepareLocalWorkspaceRestore}
+            selectedJob={tailoringDraftId === activeDraft.id ? selectedJob ?? undefined : undefined}
           />
         </section>
 

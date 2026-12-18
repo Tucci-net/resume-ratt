@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { z } from "zod";
 import { ConfiguredJobSourceSchema, NormalizedJobSchema } from "@/lib/job-discovery/model";
 import { AssessmentSchema } from "@/lib/job-discovery/assessment";
@@ -72,6 +73,7 @@ export function JobDiscoveryInbox() {
   const [showApplied, setShowApplied] = useState(false);
   const [snapshots, setSnapshots] = useState<SnapshotOption[]>([]);
   const [snapshotError, setSnapshotError] = useState("");
+  const [snapshotsLoaded, setSnapshotsLoaded] = useState(false);
   const [verificationModal, setVerificationModal] = useState<{ job: NormalizedJob; correctsEventId?: string } | null>(null);
 
   const request = useCallback(async (method: "GET" | "POST" | "PATCH", body?: object) => {
@@ -102,11 +104,15 @@ export function JobDiscoveryInbox() {
       const raw = window.localStorage.getItem(RESUME_DRAFT_STORAGE_KEY);
       if (raw !== null) {
         setSnapshots(parseResumeDraftStore(raw).store.snapshots.map((snapshot) => ({
-          id: snapshot.id, label: `${snapshot.draftName} · ${snapshot.submittedAt}`,
+          id: snapshot.id,
+          label: `${snapshot.draftName} · ${snapshot.submittedAt}`,
+          targetApplicationId: snapshot.targetApplicationId,
         })));
       }
     } catch (failure) {
       setSnapshotError(failure instanceof Error ? failure.message : "Could not read browser-local snapshots.");
+    } finally {
+      setSnapshotsLoaded(true);
     }
   }, []);
   const enabled = inbox?.sources.filter((source) => source.enabled) ?? [];
@@ -280,8 +286,9 @@ export function JobDiscoveryInbox() {
           </li>)}</ul>
         </details>}
         <PullEditor job={job} busy={busy} onSave={(pull, pull_reason) => void request("PATCH", { id: job.id, pull, pull_reason })} />
-        {!inbox?.applicationHistoryError && <RecordApplication jobId={job.id} snapshots={snapshots} snapshotError={snapshotError} classificationOptions={inbox?.applicationOptions} onMutation={mutateApplication} />}
+        {!inbox?.applicationHistoryError && <RecordApplication jobId={job.id} snapshots={snapshots} snapshotsLoaded={snapshotsLoaded} snapshotError={snapshotError} classificationOptions={inbox?.applicationOptions} onMutation={mutateApplication} />}
         <div className="mt-4 flex flex-wrap gap-2">
+          <Link className={button} href={`/resume?jobId=${encodeURIComponent(job.id)}`}>Tailor this job</Link>
           <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>
           {job.applyUrl !== job.sourceUrl && <a className={button} href={job.applyUrl} target="_blank" rel="noopener noreferrer">Application link</a>}
           <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal({ job })}>Record verification</button>
