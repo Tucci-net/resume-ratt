@@ -118,7 +118,7 @@ it is not assigned to either milestone.
     ([`810e33c`](https://github.com/tucci-net/resume-ratt/commit/810e33c));
     regression coverage
     ([`d0b0dc8`](https://github.com/tucci-net/resume-ratt/commit/d0b0dc8)).
-  - **Current 1D-4 additive follow-up** — Selected-job tailoring; implemented locally, with validation and commit pending.
+  - [ ] **Current 1D-4 additive follow-up** — Selected-job tailoring; implemented locally, with validation and commit pending.
 
 See [Phase 1 acceptance criteria](./docs/phase-1-roadmap.md) for the current
 contracts, scope, and milestone validation requirements. The original Phase 1
