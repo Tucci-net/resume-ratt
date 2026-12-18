@@ -2,6 +2,7 @@
 
 import { Children, useState } from "react";
 import { Module } from "@/components/features/module";
+import { CurrencyCodeSchema } from "@/lib/career-profile/model";
 import type { CareerProfile } from "@/lib/career-profile/model";
 
 const MUTED_CLASS = "text-sm text-neutral-600 dark:text-neutral-400";
@@ -94,11 +95,10 @@ export function CompensationRules({ profile }: { profile: CareerProfile }) {
     profile.compensation;
   const hasRange =
     minimumAnnual !== undefined || maximumAnnual !== undefined;
-  const formatter = new Intl.NumberFormat(undefined, {
-    style: currency ? "currency" : "decimal",
-    currency: currency ?? "USD",
-    maximumFractionDigits: 0,
-  });
+  const validCurrency = currency && CurrencyCodeSchema.safeParse(currency).success;
+  const formatter = validCurrency
+    ? new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 0 })
+    : new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
   return (
     <Module>
       <h2 className="text-lg font-semibold">Compensation rules</h2>

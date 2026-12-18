@@ -291,6 +291,10 @@ does not parse YAML, and generated role families or search terms are not
 hardcoded in the UI. Profile files should be backed up and reviewed like other
 source data. Vercel's serverless filesystem is not a durable profile store, so
 the current Markdown update endpoint intentionally refuses production writes.
+Compensation currency is optional; when provided, enter a three-letter code
+such as USD. Partial or malformed codes are flagged and cannot be saved.
+Codes unrecognized by the browser are flagged for review; the existing profile
+schema accepts any three uppercase letters.
 
 ## Search Intelligence
 

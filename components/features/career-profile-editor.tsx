@@ -1,5 +1,6 @@
 "use client";
 
+import { CurrencyCodeSchema } from "@/lib/career-profile/model";
 import type { CareerProfile } from "@/lib/career-profile/model";
 
 const FIELD_CLASS =
@@ -12,6 +13,13 @@ export function CareerProfileEditor({
   profile: CareerProfile;
   onChange: (profile: CareerProfile) => void;
 }) {
+  const currency = profile.compensation.currency;
+  const invalidCurrency = Boolean(currency && !CurrencyCodeSchema.safeParse(currency).success);
+  const unknownCurrency = Boolean(
+    currency && !invalidCurrency &&
+      !new Intl.DisplayNames(["en"], { type: "currency", fallback: "none" }).of(currency),
+  );
+
   function updateList(
     group: "skills",
     key: "primary" | "secondary",
@@ -227,6 +235,9 @@ export function CareerProfileEditor({
               className={FIELD_CLASS}
               maxLength={3}
               placeholder="USD"
+              aria-label="Currency"
+              aria-invalid={invalidCurrency || unknownCurrency}
+              aria-describedby={invalidCurrency || unknownCurrency ? "currency-feedback" : undefined}
               value={profile.compensation.currency ?? ""}
               onChange={(event) =>
                 onChange({
@@ -238,6 +249,13 @@ export function CareerProfileEditor({
                 })
               }
             />
+            {(invalidCurrency || unknownCurrency) && (
+              <span id="currency-feedback" className="mt-1 block text-xs text-red-700 dark:text-red-300">
+                {invalidCurrency
+                  ? "Enter a three-letter currency code, such as USD."
+                  : "This currency code is not recognized by this browser; verify it before saving."}
+              </span>
+            )}
           </label>
           <NumberField
             label="Minimum annual"

@@ -28,6 +28,8 @@ const jobSourceSchema = z.object({
   recommendationReason: z.string().trim(),
 });
 
+export const CurrencyCodeSchema = z.string().regex(/^[A-Z]{3}$/, "Enter a three-letter currency code, such as USD.");
+
 export const CareerProfileSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -48,7 +50,7 @@ export const CareerProfileSchema = z
     }),
     compensation: z
       .object({
-        currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+        currency: CurrencyCodeSchema.optional(),
         basis: z.enum(["base", "total"]).optional(),
         minimumAnnual: z.number().finite().nonnegative().optional(),
         maximumAnnual: z.number().finite().nonnegative().optional(),

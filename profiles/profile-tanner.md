@@ -2,7 +2,7 @@
 schemaVersion: 1
 profileId: profile-tanner
 name: Tanner C. Tucci
-targetIdentity: Full-Stack Systems Engineer
+targetIdentity: Software & Systems Engineer
 preferredRoleFamilies:
   - full-stack-engineering
   - systems-integration
@@ -18,9 +18,42 @@ locations:
     city: Portland
     region: Oregon
     postalCode: "97212"
-  additionalLocations: []
-  workModes: []
-  willingToRelocate: false
+  additionalLocations:
+    - city: Vancouver
+      region: WA
+      postalCode: "98660"
+    - city: Milwaukie
+      region: OR
+      postalCode: "97222"
+    - city: Gresham
+      region: OR
+      postalCode: "97030"
+    - city: Beaverton
+      region: OR
+      postalCode: "97005"
+    - city: Lake Oswego
+      region: OR
+      postalCode: "97034"
+    - city: Tigard
+      region: OR
+      postalCode: "97223"
+    - city: Happy Valley
+      region: OR
+      postalCode: "97086"
+    - city: Clackamas
+      region: OR
+      postalCode: "97015"
+    - city: Hillsboro
+      region: OR
+      postalCode: "97124"
+    - city: Camas
+      region: WA
+      postalCode: "98607"
+  workModes:
+    - remote
+    - hybrid
+    - onsite
+  willingToRelocate: true
 skills:
   primary:
     - TypeScript
@@ -33,7 +66,8 @@ skills:
     - C#
     - Networking
     - CI/CD
-compensation: {}
+compensation:
+  minimumAnnual: 28
 searchPreferences:
   allowGeneratedTerms: true
   requireApprovalForGeneratedTerms: true
@@ -41,8 +75,6 @@ searchPreferences:
 searchTerms: []
 jobSources: []
 ---
-
-# Professional Direction
 
 I want to own systems from the interface and application layer through
 integration, infrastructure, deployment, monitoring, and continued operation.
