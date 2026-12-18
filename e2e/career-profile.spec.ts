@@ -87,3 +87,72 @@ test("reviews, approves, and reloads edits to the synthetic career profile", asy
   ).toBeVisible();
   await expect(page.getByText("approved · ai")).toBeVisible();
 });
+
+test("safely previews currency edits and saves a valid currency without changing other profile fields", async ({ page }) => {
+  test.skip(
+    process.env.RESUME_RATT_E2E_PRODUCTION === "true",
+    "Career profile Markdown edits are available only in the development server.",
+  );
+  const beforeResponse = await page.request.get(`/api/career-profiles/${PROFILE_ID}`);
+  expect(beforeResponse.ok()).toBe(true);
+  const before = (await beforeResponse.json()) as {
+    profile: { compensation: Record<string, unknown> } & Record<string, unknown>;
+  };
+
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await page.getByLabel("Minimum annual").fill("120000");
+  const currency = page.getByLabel("Currency", { exact: true });
+  const compensation = page.getByRole("heading", { name: "Compensation rules" }).locator("..");
+
+  for (const value of ["U", "US", "$"]) {
+    await currency.fill(value);
+    await expect(currency).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByText("Enter a three-letter currency code, such as USD.")).toBeVisible();
+    await expect(compensation).toContainText("120,000");
+    await expect(compensation).not.toContainText("$120,000");
+  }
+  await page.getByRole("button", { name: "Review & approve changes" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Profile validation failed" })).toContainText("compensation.currency");
+  await expect(page.getByRole("alertdialog", { name: "Approve profile changes?" })).toBeHidden();
+
+  await currency.fill("ZZZ");
+  await expect(page.getByText("This currency code is not recognized by this browser; verify it before saving.")).toBeVisible();
+  await expect(compensation).toContainText("ZZZ");
+  await currency.fill("");
+  await expect(currency).toHaveValue("");
+  await expect(compensation).toContainText("120,000");
+  await expect(compensation).not.toContainText("$120,000");
+
+  await currency.pressSequentially("USD");
+  await expect(currency).toHaveValue("USD");
+  await expect(compensation).toContainText("$120,000");
+  await currency.press("Backspace");
+  await expect(currency).toHaveValue("US");
+  await expect(page.getByText("Enter a three-letter currency code, such as USD.")).toBeVisible();
+  await currency.press("Backspace");
+  await expect(currency).toHaveValue("U");
+  await currency.press("Backspace");
+  await expect(currency).toHaveValue("");
+  await currency.pressSequentially("USD");
+
+  await page.getByRole("button", { name: "Review & approve changes" }).click();
+  const saveResponse = page.waitForResponse((response) =>
+    response.url().includes(`/api/career-profiles/${PROFILE_ID}`) &&
+    response.request().method() === "PATCH",
+  );
+  await page.getByRole("alertdialog", { name: "Approve profile changes?" })
+    .getByRole("button", { name: "Approve & save" }).click();
+  expect((await saveResponse).ok()).toBe(true);
+  const savedResponse = await page.request.get(`/api/career-profiles/${PROFILE_ID}`);
+  expect(savedResponse.ok()).toBe(true);
+  const saved = (await savedResponse.json()) as { profile: typeof before.profile };
+  expect(saved.profile).toEqual({
+    ...before.profile,
+    compensation: { ...before.profile.compensation, currency: "USD", minimumAnnual: 120000 },
+  });
+  await page.reload();
+  await expect(compensation).toContainText("$120,000");
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await expect(currency).toHaveValue("USD");
+});
