@@ -254,7 +254,7 @@ export class JsonJobRepository implements JobRepository {
         }
       }
       for (const job of store.jobs) {
-        if (job.sourceId === source.id && !ids.has(job.id)) {
+        if (source.providerId !== "usajobs" && job.sourceId === source.id && !ids.has(job.id)) {
           job.appearanceCoverageGaps = job.appearanceCoverageGaps?.map((gap) =>
             gap.recoveredAt ? gap : { ...gap, recoveredAt: timestamp },
           );

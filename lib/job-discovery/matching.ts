@@ -72,7 +72,7 @@ export function matchJob(job: DiscoveryJob, profile: SearchProfile, now: Date = 
   const salary = job.compensation;
   const desired = profile.compensationRules;
   const salaryComparable = salary?.maximum !== undefined && desired.minimumAnnual !== undefined &&
-      salary.currency.toUpperCase() === desired.currency &&
+      salary.currency?.toUpperCase() === desired.currency &&
       ["year", "yearly", "annual", "annually"].includes(salary.interval.toLowerCase());
   const salaryConflict = salaryComparable && salary.maximum! < desired.minimumAnnual!;
 
