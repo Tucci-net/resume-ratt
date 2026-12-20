@@ -5,7 +5,7 @@ import { loadSearchStrategy } from "@/lib/search-intelligence/service";
 import { compareJobsForReview, compareOpportunitiesForReview, matchJob } from "@/lib/job-discovery/matching";
 import { assessOpportunity } from "@/lib/job-discovery/assessment";
 import { groupOpportunities } from "@/lib/job-discovery/deduplication";
-import { EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
+import { DiscoveryJobSchema, EmployerAttestationSchema, JobStatusSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
 import { loadConfiguredSources } from "@/lib/job-discovery/sources";
 import { applicationRepository } from "@/lib/application-history/runtime";
@@ -77,7 +77,7 @@ export async function GET(request: Request) {
     if (!jobId.trim()) return NextResponse.json({ error: "A job ID is required." }, { status: 400 });
     const job = await discoveryRuntime.repository.get(jobId);
     if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
-    return NextResponse.json(NormalizedJobSchema.parse(job));
+    return NextResponse.json(DiscoveryJobSchema.parse(job));
   }
   return getInboxResponse();
 }
@@ -170,7 +170,7 @@ export async function PUT(request: Request) {
           result.data.jobId, result.data.observation, result.data.checkedUrl,
           result.data.userNotes, result.data.employerAttestation, result.data.correctsEventId,
         );
-    return NextResponse.json(NormalizedJobSchema.parse(updated));
+    return NextResponse.json(DiscoveryJobSchema.parse(updated));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to record verification.";
     return NextResponse.json({ error: message }, { status: 400 });

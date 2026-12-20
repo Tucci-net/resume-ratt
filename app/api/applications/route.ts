@@ -28,6 +28,7 @@ const requestSchema = z.union([
     eventValue,
     z.object({ type: z.literal("CORRECTION"), referencesEventId: z.string().uuid(), reason: z.string().trim().min(1).max(2000), replacement: eventValue }).strict(),
     z.object({ type: z.literal("RETRACTION"), referencesEventId: z.string().uuid(), reason: z.string().trim().min(1).max(2000) }).strict(),
+    z.object({ type: z.literal("RESUME_SNAPSHOT_LINKED"), snapshot: ResumeSnapshotLinkSchema }).strict(),
   ]) }).strict(),
 ]);
 
@@ -55,9 +56,12 @@ export async function POST(request: Request) {
     if (parsed.data.action === "create") {
       const job = await discoveryRuntime.repository.get(parsed.data.jobId);
       if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
-      const [states, sources] = await Promise.all([discoveryRuntime.repository.sourceStates(), loadConfiguredSources()]);
-      const boardId = states.find((source) => source.sourceId === job.sourceId && source.providerId === job.providerId)?.boardId ??
-        sources.find((source) => source.id === job.sourceId && source.providerId === job.providerId)?.boardId;
+      let boardId: string | undefined;
+      if (job.sourceKind !== "pasted") {
+        const [states, sources] = await Promise.all([discoveryRuntime.repository.sourceStates(), loadConfiguredSources()]);
+        boardId = states.find((source) => source.sourceId === job.sourceId && source.providerId === job.providerId)?.boardId ??
+          sources.find((source) => source.id === job.sourceId && source.providerId === job.providerId)?.boardId;
+      }
       let applicationContext;
       if (parsed.data.applicationContext) {
         const [jobs, strategy, taxonomy] = await Promise.all([

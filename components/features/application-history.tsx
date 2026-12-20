@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { activeEvents, applicationState, effectiveEvent } from "@/lib/application-history/model";
+import { activeEvents, applicationState, effectiveEvent, linkedResumeSnapshot } from "@/lib/application-history/model";
 import type { Application, ApplicationContextInput, ApplicationStatus, EventValue } from "@/lib/application-history/model";
+import type { DiscoveryJob } from "@/lib/job-discovery/model";
 
 export type SnapshotOption = { id: string; label: string; targetApplicationId: string };
 export type ClassificationOptions = {
@@ -12,7 +13,7 @@ export type ClassificationOptions = {
 };
 export type ApplicationMutation =
   | { action: "create"; jobId: string; type: "STARTED" | "SUBMITTED"; occurredAt?: string; resumeSnapshot?: { id: string; label: string; store: "BROWSER_LOCAL" }; applicationContext: ApplicationContextInput }
-  | { action: "event"; applicationId: string; event: EventValue | { type: "CORRECTION"; referencesEventId: string; reason: string; replacement: EventValue } | { type: "RETRACTION"; referencesEventId: string; reason: string } };
+  | { action: "event"; applicationId: string; event: EventValue | { type: "CORRECTION"; referencesEventId: string; reason: string; replacement: EventValue } | { type: "RETRACTION"; referencesEventId: string; reason: string } | { type: "RESUME_SNAPSHOT_LINKED"; snapshot: { id: string; label: string; store: "BROWSER_LOCAL" } } };
 
 const button = "rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800";
 const statuses: ApplicationStatus[] = ["ACKNOWLEDGED", "INTERVIEWING", "REJECTED", "WITHDRAWN", "OFFER", "ACCEPTED", "DECLINED"];
@@ -25,10 +26,11 @@ function valueFor(choice: EventChoice, occurredAt: string): EventValue {
     : { type: "STATUS_RECORDED", status: choice, occurredAt: date };
 }
 
-export function RecordApplication({ jobId, snapshots, snapshotsLoaded, snapshotError, classificationOptions, onMutation }: {
-  jobId: string; snapshots: SnapshotOption[]; snapshotsLoaded: boolean; snapshotError: string; classificationOptions?: ClassificationOptions;
+export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotError, classificationOptions, onMutation }: {
+  job: DiscoveryJob; snapshots: SnapshotOption[]; snapshotsLoaded: boolean; snapshotError: string; classificationOptions?: ClassificationOptions;
   onMutation: (mutation: ApplicationMutation) => Promise<void>;
 }) {
+  const jobId = job.id;
   const [type, setType] = useState<"STARTED" | "SUBMITTED">("STARTED");
   const [occurredAt, setOccurredAt] = useState("");
   const [snapshotId, setSnapshotId] = useState("");
@@ -87,6 +89,18 @@ export function RecordApplication({ jobId, snapshots, snapshotsLoaded, snapshotE
   }
   return <details className="mt-3 text-sm">
     <summary>Record application attempt</summary>
+    <section aria-label="Application details to record" className="mt-3 rounded border border-neutral-200 p-3 dark:border-neutral-700">
+      <h3 className="font-medium">Review opening details</h3>
+      <p className="mt-1">{job.title}</p>
+      <p>{job.companyName ?? "Employer not provided"}{job.location ? ` · ${job.location}` : ""}</p>
+      {job.sourceKind === "pasted"
+        ? <p className="mt-1">Pasted job · ID: <code>{job.id}</code></p>
+        : <p className="mt-1">Source: {job.sourceId} · Posting: {job.sourceJobId}</p>}
+      {job.sourceKind === "pasted" && <details className="mt-2">
+        <summary>Original job description</summary>
+        <p className="mt-2 whitespace-pre-wrap break-words">{job.description}</p>
+      </details>}
+    </section>
     <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => void submit(event)}>
       <label>Application event{" "}<select className={button} value={type} onChange={(event) => setType(event.target.value as "STARTED" | "SUBMITTED")}>
         <option value="STARTED">Started</option><option value="SUBMITTED">Submitted</option>
@@ -127,7 +141,7 @@ export function RecordApplication({ jobId, snapshots, snapshotsLoaded, snapshotE
       </details>}
       <button className={button} disabled={busy}>Record attempt</button>
     </form>
-    <p>Classification is manually selected; blank fields remain unknown. Recording confirms the selected source sighting; it does not submit an application. Classification and assessment are captured as an immutable snapshot.</p>
+    <p>Classification is manually selected; blank fields remain unknown. Recording confirms the selected job; it does not submit an application. Classification and assessment are captured as an immutable snapshot.</p>
     {snapshotError && <p role="alert">Résumé snapshots unavailable: {snapshotError}</p>}
     {error && <p role="alert">{error}</p>}
   </details>;
@@ -141,13 +155,16 @@ export function ApplicationHistory({ applications, snapshots, snapshotError, onM
   return <div className="space-y-4">{applications.map((application) => {
     const state = applicationState(application);
     const active = activeEvents(application);
-    const snapshot = application.resumeSnapshot;
+    const snapshot = linkedResumeSnapshot(application);
     return <article key={application.id} className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       <h2 className="text-lg font-semibold">{application.opening.title}</h2>
-      <p>{application.opening.employerName}{application.opening.location ? ` · ${application.opening.location}` : ""}</p>
+      <p>{application.opening.employerName ?? "Employer not provided"}{application.opening.location ? ` · ${application.opening.location}` : ""}</p>
       <p>Application: {application.id} · Status: {state.status}</p>
-      <p className="break-all">Source: {application.opening.sourceId} · Posting: {application.opening.sourceJobId}{application.opening.requisitionId ? ` · Requisition: ${application.opening.requisitionId}` : ""}</p>
-      <p className="break-all"><a className="underline" href={application.opening.sourceUrl} target="_blank" rel="noopener noreferrer">{application.opening.sourceUrl}</a></p>
+      {application.opening.sourceKind === "pasted"
+        ? <p>Source: Pasted by you · Job ID: {application.opening.jobId}</p>
+        : <p className="break-all">Source: {application.opening.sourceId} · Posting: {application.opening.sourceJobId}{application.opening.requisitionId ? ` · Requisition: ${application.opening.requisitionId}` : ""}</p>}
+      {application.opening.sourceUrl && <p className="break-all"><a className="underline" href={application.opening.sourceUrl} target="_blank" rel="noopener noreferrer">{application.opening.sourceUrl}</a></p>}
+      {application.opening.sourceKind === "pasted" && <details className="mt-2"><summary>Application-time job description</summary><p className="mt-2 whitespace-pre-wrap break-words">{application.opening.description}</p></details>}
       {snapshot && <p>Résumé snapshot: {snapshot.label} ({snapshot.id}) · {snapshotError ? "resolution unavailable" : snapshots.some((item) => item.id === snapshot.id) ? "available in this browser" : "unresolved in this browser"}</p>}
       {application.applicationContext ? <ApplicationContextSummary context={application.applicationContext} /> : <p>Application-time classification and assessment not captured.</p>}
       <details className="mt-2"><summary>Event history ({application.events.length})</summary>
@@ -155,9 +172,9 @@ export function ApplicationHistory({ applications, snapshots, snapshotError, onM
           const value = effectiveEvent(event);
           const isActive = active.some((item) => item.id === event.id);
           return <li className="mt-2 border-t border-neutral-200 pt-2 dark:border-neutral-700" key={event.id}>
-            <p>{event.type}{value?.type === "STATUS_RECORDED" ? ` · ${value.status}` : value && event.type === "CORRECTION" ? ` · ${value.type}` : ""} · Recorded: {event.recordedAt} · Occurred: {value?.occurredAt ?? "unknown"}</p>
+            <p>{event.type}{value?.type === "STATUS_RECORDED" ? ` · ${value.status}` : value && event.type === "CORRECTION" ? ` · ${value.type}` : ""}{event.type === "RESUME_SNAPSHOT_LINKED" ? ` · ${event.snapshot.label} (${event.snapshot.id})` : ""} · Recorded: {event.recordedAt} · Occurred: {value?.occurredAt ?? "unknown"}</p>
             {(event.type === "CORRECTION" || event.type === "RETRACTION") && <p>References: {event.referencesEventId} · {event.reason}</p>}
-            {!isActive && event.type !== "RETRACTION" && <p>Corrected or retracted</p>}
+            {!isActive && event.type !== "RETRACTION" && event.type !== "RESUME_SNAPSHOT_LINKED" && <p>Corrected or retracted</p>}
             {isActive && <EventForm applicationId={application.id} onMutation={onMutation} targetEventId={event.id} />}
           </li>;
         })}</ul>

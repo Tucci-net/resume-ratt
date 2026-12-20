@@ -86,7 +86,7 @@ export const RequisitionEvidenceSchema = z.object({
   observedAt: z.string().datetime({ offset: true }),
 }).refine((value) => value.rawValue.trim() === value.value, "Requisition value must preserve the raw value apart from surrounding whitespace.");
 
-export const NormalizedJobSchema = z.object({
+const jobFields = z.object({
   id: z.string().min(1),
   companyName: z.string().trim().min(1),
   employerId: id.optional(),
@@ -135,6 +135,10 @@ export const NormalizedJobSchema = z.object({
   status: JobStatusSchema,
   statusBeforeClosure: JobStatusSchema.exclude(["possibly-closed"]).optional(),
   verificationHistory: z.array(JobVerificationEventSchema).optional(),
+});
+
+export const NormalizedJobSchema = jobFields.extend({
+  sourceKind: z.literal("provider").optional(),
 }).superRefine((job, context) => {
   if (job.requisitionEvidence && (
     job.employerId !== job.requisitionEvidence.employerId ||
@@ -144,8 +148,37 @@ export const NormalizedJobSchema = z.object({
   }
 });
 
+export const PastedJobInputSchema = z.object({
+  title: z.string().trim().min(1).max(500),
+  companyName: z.string().trim().max(500).optional(),
+  location: z.string().trim().max(500).optional(),
+  description: z.string().max(200000).refine((value) => value.trim().length > 0, "Enter a job description."),
+}).strict();
+
+export const PastedJobSchema = jobFields.extend({
+  sourceKind: z.literal("pasted"),
+  companyName: z.string().trim().min(1).optional(),
+  description: z.string().refine((value) => value.trim().length > 0),
+  providerId: z.never().optional(),
+  sourceId: z.never().optional(),
+  sourceJobId: z.never().optional(),
+  sourceUrl: z.never().optional(),
+  applyUrl: z.never().optional(),
+  employerId: z.never().optional(),
+  requisitionId: z.never().optional(),
+  requisitionEvidence: z.never().optional(),
+  requisitionEvidenceHistory: z.never().optional(),
+  legacyRequisitionIds: z.never().optional(),
+  urlHistory: z.never().optional(),
+});
+
+export const DiscoveryJobSchema = z.union([NormalizedJobSchema, PastedJobSchema]);
+
 export type ConfiguredJobSource = z.infer<typeof ConfiguredJobSourceSchema>;
 export type NormalizedJob = z.infer<typeof NormalizedJobSchema>;
+export type PastedJobInput = z.infer<typeof PastedJobInputSchema>;
+export type PastedJob = z.infer<typeof PastedJobSchema>;
+export type DiscoveryJob = z.infer<typeof DiscoveryJobSchema>;
 export type JobStatus = z.infer<typeof JobStatusSchema>;
 export type VerificationObservation = z.infer<typeof VerificationObservationSchema>;
 export type JobVerificationEvent = z.infer<typeof JobVerificationEventSchema>;

@@ -6,6 +6,11 @@ const date = z.string().datetime({ offset: true });
 export const ApplicationStatusSchema = z.enum([
   "ACKNOWLEDGED", "INTERVIEWING", "REJECTED", "WITHDRAWN", "OFFER", "ACCEPTED", "DECLINED",
 ]);
+export const ResumeSnapshotLinkSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1).max(300),
+  store: z.literal("BROWSER_LOCAL"),
+});
 const EventValueSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("STARTED"), occurredAt: date.optional() }),
   z.object({ type: z.literal("SUBMITTED"), occurredAt: date.optional() }),
@@ -17,19 +22,22 @@ export const ApplicationEventSchema = z.discriminatedUnion("type", [
   z.object({ id: z.string().uuid(), type: z.literal("STATUS_RECORDED"), recordedAt: date, occurredAt: date.optional(), status: ApplicationStatusSchema }),
   z.object({ id: z.string().uuid(), type: z.literal("CORRECTION"), recordedAt: date, referencesEventId: z.string().uuid(), reason: z.string().trim().min(1).max(2000), replacement: EventValueSchema }),
   z.object({ id: z.string().uuid(), type: z.literal("RETRACTION"), recordedAt: date, referencesEventId: z.string().uuid(), reason: z.string().trim().min(1).max(2000) }),
+  z.object({ id: z.string().uuid(), type: z.literal("RESUME_SNAPSHOT_LINKED"), recordedAt: date, snapshot: ResumeSnapshotLinkSchema }),
 ]);
-export const OpeningSnapshotSchema = z.object({
+const openingSnapshotFields = z.object({
+  sourceKind: z.enum(["provider", "pasted"]).optional(),
   employerId: z.string().optional(),
-  employerName: z.string().min(1),
+  employerName: z.string().trim().min(1).optional(),
   title: z.string().min(1),
   location: z.string().optional(),
   jobId: z.string().min(1),
-  providerId: ConfiguredJobSourceSchema.shape.providerId,
-  sourceId: z.string().min(1),
+  description: z.string().optional(),
+  providerId: ConfiguredJobSourceSchema.shape.providerId.optional(),
+  sourceId: z.string().min(1).optional(),
   boardId: z.string().optional(),
-  sourceJobId: z.string().min(1),
-  sourceUrl: z.string().url(),
-  applyUrl: z.string().url(),
+  sourceJobId: z.string().min(1).optional(),
+  sourceUrl: z.string().url().optional(),
+  applyUrl: z.string().url().optional(),
   urlHistory: z.array(z.object({ sourceUrl: z.string().url(), applyUrl: z.string().url(), observedAt: date })).optional(),
   requisitionId: z.string().optional(),
   legacyRequisitionIds: z.array(z.string()).optional(),
@@ -42,12 +50,31 @@ export const OpeningSnapshotSchema = z.object({
   missingSince: date.optional(),
   reappearanceHistory: z.array(z.object({ missingAt: date.optional(), reappearedAt: date })).optional(),
   appearanceCoverageGaps: z.array(z.object({ startedAt: date, recoveredAt: date.optional() })).optional(),
+}).superRefine((opening, context) => {
+  if (opening.sourceKind === "pasted") {
+    if (!opening.description?.trim()) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["description"], message: "Pasted application snapshots require the original description." });
+    }
+    for (const field of [
+      "employerId", "providerId", "sourceId", "boardId", "sourceJobId", "sourceUrl", "applyUrl",
+      "urlHistory", "requisitionId", "legacyRequisitionIds", "requisitionEvidence", "requisitionEvidenceHistory",
+    ] as const) {
+      if (opening[field] !== undefined) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: "Pasted openings cannot contain provider identity." });
+      }
+    }
+    return;
+  }
+  const requiredProviderFields = [
+    "employerName", "providerId", "sourceId", "sourceJobId", "sourceUrl", "applyUrl",
+  ] as const;
+  for (const field of requiredProviderFields) {
+    if (!opening[field]) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: "Provider-backed openings require this identity field." });
+    }
+  }
 });
-export const ResumeSnapshotLinkSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().trim().min(1).max(300),
-  store: z.literal("BROWSER_LOCAL"),
-});
+export const OpeningSnapshotSchema = openingSnapshotFields;
 export const ApplicationTagEntityTypeSchema = z.enum([
   "skill", "responsibility", "industry", "tag",
 ]);
@@ -112,7 +139,9 @@ export const ApplicationSchema = z.object({
     }
     if (event.type === "CORRECTION" || event.type === "RETRACTION") {
       if (!seen.has(event.referencesEventId) || superseded.has(event.referencesEventId) ||
-          application.events.find((item) => item.id === event.referencesEventId)?.type === "RETRACTION") {
+          ["RETRACTION", "RESUME_SNAPSHOT_LINKED"].includes(
+            application.events.find((item) => item.id === event.referencesEventId)?.type ?? "",
+          )) {
         context.addIssue({ code: z.ZodIssueCode.custom, path: ["events", index], message: "Invalid or superseded event reference." });
       }
       superseded.add(event.referencesEventId);
@@ -158,14 +187,22 @@ export function activeEvents(application: Application): ApplicationEvent[] {
   const superseded = new Set(application.events.flatMap((event) =>
     event.type === "CORRECTION" || event.type === "RETRACTION" ? [event.referencesEventId] : [],
   ));
-  return application.events.filter((event) => event.type !== "RETRACTION" && !superseded.has(event.id));
+  return application.events.filter((event) =>
+    event.type !== "RETRACTION" && event.type !== "RESUME_SNAPSHOT_LINKED" && !superseded.has(event.id),
+  );
 }
 
 export function effectiveEvent(event: ApplicationEvent): EventValue | null {
   if (event.type === "RETRACTION") return null;
+  if (event.type === "RESUME_SNAPSHOT_LINKED") return null;
   if (event.type === "CORRECTION") return event.replacement;
   if (event.type === "STATUS_RECORDED") return { type: event.type, status: event.status, occurredAt: event.occurredAt };
   return { type: event.type, occurredAt: event.occurredAt };
+}
+
+export function linkedResumeSnapshot(application: Application): Application["resumeSnapshot"] {
+  const links = application.events.filter((event) => event.type === "RESUME_SNAPSHOT_LINKED");
+  return links[links.length - 1]?.snapshot ?? application.resumeSnapshot;
 }
 
 export function applicationState(application: Application) {

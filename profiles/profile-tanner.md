@@ -67,7 +67,9 @@ skills:
     - Networking
     - CI/CD
 compensation:
-  minimumAnnual: 28
+  currency: USD
+  minimumAnnual: 75000
+  maximumAnnual: 125000
 searchPreferences:
   allowGeneratedTerms: true
   requireApprovalForGeneratedTerms: true
@@ -76,5 +78,4 @@ searchTerms: []
 jobSources: []
 ---
 
-I want to own systems from the interface and application layer through
-integration, infrastructure, deployment, monitoring, and continued operation.
+I prioritize technically broad organizations where I can develop toward systems engineering through application development, infrastructure, networking, integration, automation, and production support. I prefer hybrid or remote work, with local onsite opportunities considered when they offer strong technical growth. Relocation is conditional on compensation, location, and long-term career value. I want to avoid repetitive hardware-only positions, extensive travel, and roles without meaningful opportunities to develop technical ownership.

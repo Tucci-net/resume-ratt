@@ -141,7 +141,7 @@ test("tailors a selected job with reviewed Career Library evidence and records i
   expect(exportedText).toContain("Tailored summary reviewed by the user.");
 
   await expect(page.getByText(`Snapshot target job ID: ${jobId}`)).toBeVisible();
-  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.getByRole("button", { name: "Create Submitted Snapshot" }).click();
   const savedSnapshot = await page.waitForFunction(({ key, targetId, evidence, itemId }) => {
     const store = JSON.parse(localStorage.getItem(key) ?? "{}") as {
       snapshots?: Array<{

@@ -1,5 +1,5 @@
 import type { SearchProfile } from "../search-intelligence/model";
-import type { NormalizedJob } from "./model";
+import type { DiscoveryJob } from "./model";
 import { assessJobFreshness, deriveEmployerVerification, deriveVerificationDisplayState } from "./verification";
 import type { JobFreshness } from "./verification";
 
@@ -27,7 +27,7 @@ export function hasPhrase(text: string, phrase: string): boolean {
   return target.length > 0 && ` ${normalized(text)} `.includes(` ${target} `);
 }
 
-export function locationFit(job: NormalizedJob, profile: SearchProfile): JobMatch["location_fit"] {
+export function locationFit(job: DiscoveryJob, profile: SearchProfile): JobMatch["location_fit"] {
   const location = job.location?.trim();
   if (!location) return "UNKNOWN";
   const isPortlandProfile = profile.locationRules.preferredLocations.some((item) =>
@@ -55,7 +55,7 @@ export function locationFit(job: NormalizedJob, profile: SearchProfile): JobMatc
   return "UNKNOWN";
 }
 
-export function matchJob(job: NormalizedJob, profile: SearchProfile, now: Date = new Date()): JobMatch {
+export function matchJob(job: DiscoveryJob, profile: SearchProfile, now: Date = new Date()): JobMatch {
   const reasons: string[] = [];
   const gaps: string[] = [];
   const text = `${job.title} ${job.description ?? ""}`;
@@ -127,7 +127,7 @@ export function matchJob(job: NormalizedJob, profile: SearchProfile, now: Date =
 
 const freshnessOrder = { CURRENT_MANUAL: 0, RECENT_SOURCE: 1, RECHECK: 2, CONFLICT: 3 };
 
-export function compareJobsForReview(a: { job: NormalizedJob; match: JobMatch }, b: { job: NormalizedJob; match: JobMatch }): number {
+export function compareJobsForReview(a: { job: DiscoveryJob; match: JobMatch }, b: { job: DiscoveryJob; match: JobMatch }): number {
   const locationOrder = { PREFERRED: 0, NEARBY: 1, REMOTE_REVIEW: 2, UNKNOWN: 2, NONLOCAL_REVIEW: 3 };
   const pullOrder = (pull: number | undefined) => pull === undefined ? 3 : pull <= 2 ? 6 - pull : 5 - pull;
   const technicalOrder = { STRONG: 0, REVIEW: 1, STRETCH: 2 };
@@ -139,8 +139,8 @@ export function compareJobsForReview(a: { job: NormalizedJob; match: JobMatch },
 }
 
 export function compareOpportunitiesForReview(
-  a: { sightings: Array<{ job: NormalizedJob; match: JobMatch }> },
-  b: { sightings: Array<{ job: NormalizedJob; match: JobMatch }> },
+  a: { sightings: Array<{ job: DiscoveryJob; match: JobMatch }> },
+  b: { sightings: Array<{ job: DiscoveryJob; match: JobMatch }> },
 ): number {
   const worstFreshness = (sightings: typeof a.sightings) =>
     Math.max(...sightings.map((item) => freshnessOrder[item.match.freshness.review]));

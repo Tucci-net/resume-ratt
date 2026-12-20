@@ -148,6 +148,9 @@ export function useResumeDrafts() {
       items: CareerLibraryItem[],
       artifactReferences: ArtifactReference[] = [],
     ) => {
+      if (!isLoaded || recoveryRequired) {
+        throw new Error("Resume draft storage is not ready to save a snapshot.");
+      }
       const active = store.drafts.find(
         (draft) => draft.id === store.activeDraftId,
       );
@@ -160,16 +163,41 @@ export function useResumeDrafts() {
         undefined,
         artifactReferences,
       );
-      if (store.snapshots.some((entry) => entry.id === snapshot.id)) {
-        throw new Error("A submitted snapshot with this ID already exists.");
+      const existing = store.snapshots.find((entry) =>
+        entry.draftId === snapshot.draftId &&
+        entry.draftName === snapshot.draftName &&
+        entry.targetApplicationId === snapshot.targetApplicationId &&
+        JSON.stringify(entry.content) === JSON.stringify(snapshot.content) &&
+        JSON.stringify(entry.design) === JSON.stringify(snapshot.design) &&
+        JSON.stringify(entry.sections) === JSON.stringify(snapshot.sections) &&
+        JSON.stringify(entry.sources) === JSON.stringify(snapshot.sources),
+      );
+      if (existing) return { snapshot: existing, created: false };
+
+      const next = {
+        ...store,
+        snapshots: [...store.snapshots, snapshot],
+      };
+      try {
+        window.localStorage.setItem(
+          RESUME_DRAFT_STORAGE_KEY,
+          serializeResumeDraftStore(next),
+        );
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "The snapshot could not be saved in this browser.";
+        setSaveError(message);
+        setStatus("error");
+        throw new Error(message);
       }
-      setStore((current) => ({
-        ...current,
-        snapshots: [...current.snapshots, snapshot],
-      }));
-      return snapshot;
+      setSaveError("");
+      setStatus("saved");
+      setStore(next);
+      return { snapshot, created: true };
     },
-    [store],
+    [isLoaded, recoveryRequired, store],
   );
 
   const setResume = useCallback(

@@ -1,5 +1,5 @@
 import { jobDetailUrl } from "../job-discovery/deduplication";
-import type { NormalizedJob } from "../job-discovery/model";
+import type { DiscoveryJob } from "../job-discovery/model";
 import { applicationState } from "./model";
 import type { Application, ApplicationReview } from "./model";
 
@@ -10,8 +10,12 @@ function normalized(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
 }
 
-function relation(job: NormalizedJob, application: Application, boards: SourceBoard[]): Relation {
+function relation(job: DiscoveryJob, application: Application, boards: SourceBoard[]): Relation {
   const old = application.opening;
+  if (job.sourceKind === "pasted" || old.sourceKind === "pasted") {
+    return job.sourceKind === "pasted" && old.sourceKind === "pasted" && old.jobId === job.id
+      ? "EXACT" : "INSUFFICIENT_EVIDENCE";
+  }
   const board = boards.find((item) => item.sourceId === job.sourceId && item.providerId === job.providerId)?.boardId;
   const samePosting = old.sourceId === job.sourceId && old.providerId === job.providerId &&
     old.sourceJobId === job.sourceJobId && old.boardId !== undefined && old.boardId === board;
@@ -26,7 +30,7 @@ function relation(job: NormalizedJob, application: Application, boards: SourceBo
   const sameLocation = Boolean(old.location?.trim() && job.location?.trim() &&
     normalized(old.location) === normalized(job.location));
   const locationConflict = Boolean(old.location?.trim() && job.location?.trim() && !sameLocation);
-  const oldUrls = [old.sourceUrl, old.applyUrl].map(jobDetailUrl).filter(Boolean);
+  const oldUrls = [old.sourceUrl, old.applyUrl].filter((url): url is string => Boolean(url)).map(jobDetailUrl);
   const sharedUrl = [job.sourceUrl, job.applyUrl].map(jobDetailUrl).some((url) => url && oldUrls.includes(url));
   const changedPublication = Boolean(old.firstPublishedAt && job.firstPublishedAt && old.firstPublishedAt !== job.firstPublishedAt);
   const changedNamespace = Boolean(oldReq && newReq && oldReq.namespace !== newReq.namespace);
@@ -52,7 +56,7 @@ function relation(job: NormalizedJob, application: Application, boards: SourceBo
   return "NO_KNOWN_APPLICATION";
 }
 
-export function reviewApplications(jobs: NormalizedJob[], applications: Application[], boards: SourceBoard[]): ApplicationReview {
+export function reviewApplications(jobs: DiscoveryJob[], applications: Application[], boards: SourceBoard[]): ApplicationReview {
   if (!applications.length) {
     return { relation: "NO_KNOWN_APPLICATION", reasons: ["No applications are recorded for this profile."], applicationIds: [], visibility: "NORMAL" };
   }

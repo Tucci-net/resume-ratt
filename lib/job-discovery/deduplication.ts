@@ -1,8 +1,8 @@
-import type { NormalizedJob } from "./model";
+import type { DiscoveryJob } from "./model";
 
 export type Opportunity = {
   id: string;
-  sightings: NormalizedJob[];
+  sightings: DiscoveryJob[];
   matchReasons: string[];
   ambiguous: boolean;
 };
@@ -20,19 +20,19 @@ export function jobDetailUrl(value: string): string | undefined {
   return value;
 }
 
-function keys(job: NormalizedJob): string[] {
+function keys(job: DiscoveryJob): string[] {
   const evidence = job.requisitionEvidence;
   const result = evidence && job.employerId === evidence.employerId
     ? [`requisition:${JSON.stringify([evidence.employerId, evidence.namespace, evidence.value])}`]
     : [];
   for (const url of new Set([job.sourceUrl, job.applyUrl])) {
-    const detailUrl = jobDetailUrl(url);
+    const detailUrl = url ? jobDetailUrl(url) : undefined;
     if (detailUrl) result.push(`url:${JSON.stringify(detailUrl)}`);
   }
   return [...new Set(result)];
 }
 
-function compatible(a: NormalizedJob, b: NormalizedJob): boolean {
+function compatible(a: DiscoveryJob, b: DiscoveryJob): boolean {
   const aReq = a.requisitionEvidence;
   const bReq = b.requisitionEvidence;
   const comparable = !aReq || !bReq || aReq.namespace === bReq.namespace;
@@ -45,7 +45,7 @@ function compatible(a: NormalizedJob, b: NormalizedJob): boolean {
     (!comparable || !aValue || !bValue || aValue === bValue);
 }
 
-export function groupOpportunities(jobs: NormalizedJob[]): Opportunity[] {
+export function groupOpportunities(jobs: DiscoveryJob[]): Opportunity[] {
   const ordered = [...jobs].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const jobKeys = ordered.map((job) => keys(job));
   const byKey = new Map<string, number[]>();
@@ -110,7 +110,7 @@ export function groupOpportunities(jobs: NormalizedJob[]): Opportunity[] {
   for (const opportunity of opportunities) {
     for (const sighting of opportunity.sightings) groupsByJob.set(sighting.id, opportunity);
   }
-  const byLegacyId = new Map<string, NormalizedJob[]>();
+  const byLegacyId = new Map<string, DiscoveryJob[]>();
   for (const job of ordered) {
     if (!job.requisitionId) continue;
     const candidates = byLegacyId.get(job.requisitionId) ?? [];

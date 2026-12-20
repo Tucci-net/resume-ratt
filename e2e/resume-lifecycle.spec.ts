@@ -148,7 +148,7 @@ test("links Evidence Records to a Working Draft, confirms edited wording, and sn
   await expect(library).toContainText("user-confirmed");
 
   await page.getByLabel("Target job or application ID").fill("evidence-workflow-test");
-  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.getByRole("button", { name: "Create Submitted Snapshot" }).click();
   await page.waitForFunction((expectedItemId) => {
     const raw = localStorage.getItem("resume-ratt:drafts");
     if (!raw) return false;
@@ -572,7 +572,7 @@ test("freezes submitted content and compares its evidence with the current Caree
   await itemCard.getByRole("button", { name: "Add to resume" }).click();
   await page.getByLabel("Full name").fill("Alex Synthetic");
   await page.getByLabel("Target job or application ID").fill("application-e2e-42");
-  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.getByRole("button", { name: "Create Submitted Snapshot" }).click();
 
   const submittedSection = page
     .locator("section")
@@ -670,7 +670,7 @@ test("does not attribute hidden or cleared evidence to a submitted snapshot", as
   await page.getByRole("button", { name: /Page structure/ }).click();
   await page.getByRole("button", { name: "Hide Skills" }).click();
   await page.getByLabel("Target job or application ID").fill("hidden-evidence-test");
-  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.getByRole("button", { name: "Create Submitted Snapshot" }).click();
   const submitted = page.locator("section").filter({
     has: page.getByRole("heading", { name: "Submitted Snapshots" }),
   });
@@ -685,7 +685,7 @@ test("does not attribute hidden or cleared evidence to a submitted snapshot", as
   await page.getByRole("button", { name: "Show Skills" }).click();
   await page.getByRole("textbox", { name: /^Skills/ }).fill("");
   await page.getByLabel("Target job or application ID").fill("cleared-evidence-test");
-  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.getByRole("button", { name: "Create Submitted Snapshot" }).click();
   await expect(submitted).toContainText("This snapshot has no linked Career Library evidence.");
 });
 
@@ -704,7 +704,7 @@ test("records only retained summary and skill evidence after editing and reopeni
   await page.getByRole("textbox", { name: "Summary" }).fill("Second summary passage");
   await page.getByPlaceholder("Research, Figma, Prototyping").fill("Linux");
   await page.getByLabel("Target job or application ID").fill("edited-evidence-test");
-  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.getByRole("button", { name: "Create Submitted Snapshot" }).click();
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Summary" })).toHaveValue("Second summary passage");
   await expect(page.getByPlaceholder("Research, Figma, Prototyping")).toHaveValue("Linux");
@@ -948,7 +948,7 @@ test("exports a read-only local workspace backup with career data and snapshots"
   await page
     .getByLabel("Target job or application ID")
     .fill("backup-test-application");
-  await page.getByRole("button", { name: "Mark as submitted" }).click();
+  await page.getByRole("button", { name: "Create Submitted Snapshot" }).click();
   await page.waitForFunction(() => {
     const raw = localStorage.getItem("resume-ratt:drafts");
     return raw && JSON.parse(raw).snapshots.length === 1;

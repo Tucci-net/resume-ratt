@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { JobVerificationEvent, NormalizedJob } from "./model";
+import type { DiscoveryJob, JobVerificationEvent } from "./model";
 
 export const FRESHNESS_DAYS = 8;
 const freshnessMs = FRESHNESS_DAYS * 24 * 60 * 60 * 1000;
@@ -19,7 +19,7 @@ export type DerivedVerificationState = {
   userNotes?: string;
 };
 
-export function activeVerificationEvents(job: NormalizedJob): JobVerificationEvent[] {
+export function activeVerificationEvents(job: DiscoveryJob): JobVerificationEvent[] {
   const history = job.verificationHistory ?? [];
   const superseded = new Set(history.flatMap((event) => event.referencesEventId ? [event.referencesEventId] : []));
   return history.filter((event) => event.kind !== "retraction" && !superseded.has(event.id));
@@ -30,7 +30,7 @@ export function activeVerificationEvents(job: NormalizedJob): JobVerificationEve
  * Derives the latest manual observation without modifying its history.
  */
 export function deriveVerificationDisplayState(
-  job: NormalizedJob,
+  job: DiscoveryJob,
   now: Date = new Date(),
 ): DerivedVerificationState {
   const history = activeVerificationEvents(job);
@@ -77,7 +77,7 @@ export const EmployerVerificationSchema = z.enum([
 ]);
 export type EmployerVerification = z.infer<typeof EmployerVerificationSchema>;
 
-export function deriveEmployerVerification(job: NormalizedJob, now: Date = new Date()): EmployerVerification {
+export function deriveEmployerVerification(job: DiscoveryJob, now: Date = new Date()): EmployerVerification {
   const events = activeVerificationEvents(job);
   const latest = events[events.length - 1];
   if (!latest || Date.parse(latest.recordedAt) > now.getTime()) return "UNVERIFIED";
@@ -102,14 +102,15 @@ export function deriveEmployerVerification(job: NormalizedJob, now: Date = new D
 }
 
 export const JobFreshnessSchema = z.object({
-  source: z.enum(["RECENT", "STALE", "FUTURE", "MISSING"]),
+  source: z.enum(["RECENT", "STALE", "FUTURE", "MISSING", "UNKNOWN"]),
   review: z.enum(["CURRENT_MANUAL", "RECENT_SOURCE", "RECHECK", "CONFLICT"]),
 });
 export type JobFreshness = z.infer<typeof JobFreshnessSchema>;
 
-export function assessJobFreshness(job: NormalizedJob, now: Date = new Date()): JobFreshness {
+export function assessJobFreshness(job: DiscoveryJob, now: Date = new Date()): JobFreshness {
   const sourceAge = now.getTime() - Date.parse(job.lastSeenAt);
-  const source = job.status === "possibly-closed" ? "MISSING"
+  const source = job.sourceKind === "pasted" ? "UNKNOWN"
+    : job.status === "possibly-closed" ? "MISSING"
     : sourceAge < 0 ? "FUTURE"
     : sourceAge >= freshnessMs ? "STALE" : "RECENT";
   const manual = deriveVerificationDisplayState(job, now).displayState;

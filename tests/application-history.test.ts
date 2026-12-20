@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JsonApplicationRepository } from "../lib/application-history/repository";
-import { applicationState } from "../lib/application-history/model";
+import { ApplicationSchema, OpeningSnapshotSchema, activeEvents, applicationState, linkedResumeSnapshot } from "../lib/application-history/model";
 import { reviewApplications } from "../lib/application-history/matching";
 import { JsonJobRepository } from "../lib/job-discovery/repository";
 import { getApplicationProfileId } from "../lib/application-history/profile";
@@ -44,6 +44,10 @@ describe("application history", () => {
     const { directory, applications, jobs } = await setup();
     const link = { id: "snapshot-1", label: "Résumé snapshot", store: "BROWSER_LOCAL" as const };
     const first = await applications.create("user-a", job, "example", "SUBMITTED", undefined, link);
+    const legacyOpening = { ...first.opening };
+    delete legacyOpening.sourceKind;
+    delete legacyOpening.description;
+    expect(ApplicationSchema.safeParse({ ...first, opening: legacyOpening }).success).toBe(true);
     const second = await applications.create("user-a", job, "example", "STARTED");
     await applications.create("user-b", job, "example", "SUBMITTED");
     await jobs.upsert({ ...job, title: "Changed after application", location: "Elsewhere" });
@@ -60,6 +64,76 @@ describe("application history", () => {
     });
     await expect(reopened.list("")).rejects.toThrow("profile");
     await expect(reopened.list("../user-a")).rejects.toThrow("profile");
+  });
+
+  it("records pasted attempts with immutable descriptions, stable IDs, and legacy compatibility", async () => {
+    const { directory, applications, jobs } = await setup();
+    const description = "Original pasted text\nwith exact formatting.  ";
+    const pasted = await jobs.createPasted({ title: "Engineer", description });
+    const first = await applications.create("user-a", pasted, undefined, "STARTED");
+    expect(first.opening).toMatchObject({
+      sourceKind: "pasted",
+      jobId: pasted.id,
+      title: "Engineer",
+      description,
+    });
+    for (const field of ["employerName", "employerId", "location", "providerId", "sourceId", "sourceJobId", "sourceUrl", "applyUrl", "requisitionId"]) {
+      expect(first.opening).not.toHaveProperty(field);
+    }
+    expect(first.events[0]).toMatchObject({ type: "STARTED" });
+
+    const jobsFile = path.join(directory, "jobs.json");
+    const jobStore = JSON.parse(await readFile(jobsFile, "utf8")) as {
+      jobs: Array<{ id: string; description?: string }>;
+    };
+    const storedPasted = jobStore.jobs.find((item) => item.id === pasted.id)!;
+    storedPasted.description = "Changed source text";
+    await writeFile(jobsFile, `${JSON.stringify(jobStore, null, 2)}\n`, "utf8");
+    expect((await jobs.get(pasted.id))?.description).toBe("Changed source text");
+    expect((await new JsonApplicationRepository(path.join(directory, "applications")).list("user-a"))[0]?.opening.description).toBe(description);
+
+    const second = await applications.create("user-a", pasted, undefined, "SUBMITTED", "2026-02-01T00:00:00Z");
+    expect(second.id).not.toBe(first.id);
+    expect(second.events[0]).toMatchObject({ type: "SUBMITTED", occurredAt: "2026-02-01T00:00:00Z" });
+    let updated = await applications.append("user-a", first.id, { type: "SUBMITTED" });
+    const submittedEvent = updated.events[1]!.id;
+    updated = await applications.append("user-a", first.id, {
+      type: "CORRECTION", referencesEventId: submittedEvent, reason: "It was not submitted",
+      replacement: { type: "STARTED" },
+    });
+    const correctionId = updated.events[2]!.id;
+    updated = await applications.append("user-a", first.id, {
+      type: "RETRACTION", referencesEventId: correctionId, reason: "Remove incorrect correction",
+    });
+    expect(updated.events).toHaveLength(4);
+    expect(applicationState(updated).status).toBe("STARTED");
+
+    const reopened = await new JsonApplicationRepository(path.join(directory, "applications")).list("user-a");
+    expect(reopened).toHaveLength(2);
+    expect(reopened.map((item) => item.opening.jobId)).toEqual([pasted.id, pasted.id]);
+    expect(reopened[0]?.opening.description).toBe(description);
+    const matchedPasted = reviewApplications([pasted], [first, second], boards);
+    expect(matchedPasted).toMatchObject({
+      relation: "EXACT",
+      applicationIds: [first.id, second.id],
+    });
+    expect(reviewApplications([job], [first], boards).relation).toBe("INSUFFICIENT_EVIDENCE");
+  });
+
+  it("rejects malformed or provider-incomplete opening snapshots", async () => {
+    const { applications, jobs } = await setup();
+    const pasted = await jobs.createPasted({ title: "Engineer", description: "Original text" });
+    await expect(applications.create("user-a", { ...pasted, description: "" }, undefined, "STARTED")).rejects.toThrow();
+    const providerOpening = {
+      employerName: job.companyName, title: job.title, jobId: job.id, providerId: job.providerId,
+      sourceId: job.sourceId, sourceJobId: job.sourceJobId, sourceUrl: job.sourceUrl,
+      applyUrl: job.applyUrl, discoveredAt: job.discoveredAt, lastSeenAt: job.lastSeenAt,
+    };
+    expect(OpeningSnapshotSchema.safeParse({ ...providerOpening, sourceUrl: undefined }).success).toBe(false);
+    expect(OpeningSnapshotSchema.safeParse({
+      sourceKind: "pasted", title: "Engineer", jobId: "pasted:one",
+      discoveredAt: job.discoveredAt, lastSeenAt: job.lastSeenAt,
+    }).success).toBe(false);
   });
 
   it("derives explicit status and preserves corrections and retractions without inventing dates", async () => {
@@ -82,6 +156,35 @@ describe("application history", () => {
     expect(app.events).toHaveLength(6);
     await expect(applications.append("user-b", app.id, { type: "STARTED" })).rejects.toThrow("not found");
     await expect(applications.append("user-a", app.id, { type: "SUBMITTED", occurredAt: "2030-01-01T00:00:00Z" })).rejects.toThrow("future");
+  });
+
+  it("links snapshots append-only without changing status or duplicating the link", async () => {
+    const { applications } = await setup();
+    const app = await applications.create("user-a", job, "example", "STARTED");
+    const link = { id: "snapshot-link-1", label: "Reviewed resume", store: "BROWSER_LOCAL" as const };
+    const linked = await applications.append("user-a", app.id, {
+      type: "RESUME_SNAPSHOT_LINKED", snapshot: link,
+    });
+    expect(linked.events).toHaveLength(2);
+    expect(activeEvents(linked).map((event) => event.type)).toEqual(["STARTED"]);
+    expect(applicationState(linked).status).toBe("STARTED");
+    expect(linkedResumeSnapshot(linked)).toEqual(link);
+
+    const duplicateLink = await applications.append("user-a", app.id, {
+      type: "RESUME_SNAPSHOT_LINKED", snapshot: link,
+    });
+    expect(duplicateLink.events).toHaveLength(2);
+    const submitted = await applications.append("user-a", app.id, { type: "SUBMITTED" });
+    expect(applicationState(submitted)).toMatchObject({
+      status: "SUBMITTED",
+      submissions: [{ occurredAt: undefined }],
+    });
+    await expect(applications.append("user-a", app.id, {
+      type: "CORRECTION",
+      referencesEventId: linked.events[1]!.id,
+      reason: "A link is not an application status.",
+      replacement: { type: "STARTED" },
+    })).rejects.toThrow("not found or already corrected");
   });
 
   it("uses scoped identity conservatively and preserves changed or reused identifiers for review", async () => {
