@@ -30,3 +30,26 @@ then past dates, then unknown dates. Pull uses the user's assigned value;
 relevance uses the existing classification. Ties preserve the original order.
 Page size changes only the stored inbox view and does not limit provider
 fetches.
+
+## Provider retrieval
+
+The **Planned provider searches** panel shows what the next refresh will send
+and which Search Preferences are not sent as provider filters. The panel is a
+plan, not a record of the last successful refresh. Greenhouse and Lever still
+retrieve their configured public boards without preference-based filtering.
+
+To opt a USAJOBS source in, add `expandPreferredLocations: true` at the source
+level in the active source YAML. Keep the existing `id` and `search.locationName`.
+Discovery appends US cities and regions explicitly listed in
+`locationRules.preferredLocations` in Search Preferences to the configured
+location list. The canonical Career Profile is not a fallback for provider
+expansion. Opt-in does not restrict a search that has no configured location.
+
+Control federal occupational scope explicitly with
+`search.jobCategoryCode` (a quoted, semicolon-separated list such as `"2210;1550"`).
+Role families do not imply federal series. Configured agency, keyword, series,
+and page size still apply; approved title or skill terms are not automatically
+converted to restrictive keywords. Discovery does not discard returned records
+for missing location or weak keyword overlap. Existing inbox tabs and review
+rules still determine what is shown. USAJOBS sightings keep their original
+identity scheme and retain the effective search and official payload.

@@ -132,8 +132,8 @@ acceptance criteria remain unchanged; 1D-4 is an additive follow-up.
 
 ### Phase 2 — Job Ingestion
 - [x] **2A Alpha** — Pasted job descriptions (implemented locally; awaiting review and commit)
-- [ ] **2B Bravo** — Structured requirement extraction
-- [ ] **2C Charlie** — URL ingestion and source provenance
+- [x] **2B Bravo** — Structured requirement extraction
+- [x] **2C Charlie** — URL ingestion and source provenance
 - [ ] **2D Delta** — Freshness, normalization, and ingestion hardening
 
 ### Phase 3 — Matching

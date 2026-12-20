@@ -8,6 +8,7 @@ import { groupOpportunities } from "@/lib/job-discovery/deduplication";
 import { DiscoveryJobSchema, EmployerAttestationSchema, JobStatusSchema, PullSchema, VerificationObservationSchema } from "@/lib/job-discovery/model";
 import { discoveryRuntime } from "@/lib/job-discovery/runtime";
 import { loadConfiguredSources } from "@/lib/job-discovery/sources";
+import { planProviderQueries } from "@/lib/job-discovery/query-planner";
 import { applicationRepository } from "@/lib/application-history/runtime";
 import { reviewApplications } from "@/lib/application-history/matching";
 import { getApplicationProfileId } from "@/lib/application-history/profile";
@@ -20,16 +21,26 @@ function unavailable() {
   );
 }
 
-async function getInboxResponse() {
-  if (process.env.NODE_ENV !== "development") return unavailable();
+async function loadDiscoverySearch() {
   const profileId = getDefaultCareerProfileId();
-  if (!profileId) return NextResponse.json({ error: "No career profile selected." }, { status: 400 });
+  if (!profileId) return null;
+  const [sources, strategy] = await Promise.all([loadConfiguredSources(), loadSearchStrategy(profileId)]);
+  return { sources, strategy, queries: planProviderQueries(sources, strategy.preferences) };
+}
+
+function missingProfile() {
+  return NextResponse.json({ error: "No career profile selected." }, { status: 400 });
+}
+
+async function getInboxResponse(search?: NonNullable<Awaited<ReturnType<typeof loadDiscoverySearch>>>) {
+  if (process.env.NODE_ENV !== "development") return unavailable();
+  const context = search ?? await loadDiscoverySearch();
+  if (!context) return missingProfile();
+  const { sources, strategy, queries } = context;
   const applicationProfileId = getApplicationProfileId();
-  const [sources, jobs, states, strategy, applications, taxonomy] = await Promise.all([
-    loadConfiguredSources(),
+  const [jobs, states, applications, taxonomy] = await Promise.all([
     discoveryRuntime.repository.list(),
     discoveryRuntime.repository.sourceStates(),
-    loadSearchStrategy(profileId),
     applicationProfileId ? applicationRepository.list(applicationProfileId) : Promise.resolve(undefined),
     new YamlRoleTaxonomyRepository().load(),
   ]);
@@ -53,6 +64,7 @@ async function getInboxResponse() {
   })).sort((a, b) => compareOpportunitiesForReview(a, b) || a.id.localeCompare(b.id));
   return NextResponse.json({
     sources,
+    providerQueries: queries.map(({ summary }) => summary),
     states,
     jobs: evaluated,
     opportunities,
@@ -98,16 +110,17 @@ export async function GET(request: Request) {
 
 export async function POST() {
   if (process.env.NODE_ENV !== "development") return unavailable();
-  const sources = await loadConfiguredSources();
+  const search = await loadDiscoverySearch();
+  if (!search) return missingProfile();
   try {
-    await discoveryRuntime.service.refresh(sources);
+    await discoveryRuntime.service.refresh(search.queries.map(({ retrieval }) => retrieval));
   } catch (error) {
     if (error instanceof Error && error.message === "A job refresh is already running.") {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     throw error;
   }
-  return getInboxResponse();
+  return getInboxResponse(search);
 }
 
 const updateRequestSchema = z.union([
