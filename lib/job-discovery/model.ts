@@ -13,17 +13,26 @@ const httpUrl = z.string().url().refine(
   "URL must use HTTP or HTTPS.",
 );
 
+const USAJobsSearchSchema = z.object({
+  keyword: z.string().trim().min(1).optional(),
+  locationName: z.string().trim().min(1).optional(),
+  organization: z.string().trim().min(1).optional(),
+  jobCategoryCode: z.string().trim().min(1).optional(),
+  resultsPerPage: z.number().int().min(1).max(500).optional(),
+}).strict();
+
 export const ConfiguredJobSourceSchema = z.object({
   id,
   companyName: z.string().trim().min(1),
   employerId: id.optional(),
   requisitionNamespace: id.optional(),
-  providerId: z.enum(["greenhouse", "lever", "ashby"]),
+  providerId: z.enum(["greenhouse", "lever", "ashby", "usajobs"]),
   boardId: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
   careersUrl: httpsUrl,
   enabled: z.boolean(),
   priority: z.enum(["high", "normal", "low"]),
   tags: z.array(z.string().trim().min(1)),
+  search: USAJobsSearchSchema.optional(),
 });
 
 export const JobStatusSchema = z.enum([
@@ -112,9 +121,15 @@ const jobFields = z.object({
   })).optional(),
   firstPublishedAt: z.string().datetime({ offset: true }).optional(),
   updatedAt: z.string().datetime({ offset: true }).optional(),
+  closingDate: z.string().datetime({ offset: true }).optional(),
+  rawSource: z.object({
+    providerId: z.literal("usajobs"),
+    search: USAJobsSearchSchema,
+    item: z.record(z.unknown()),
+  }).optional(),
   industryId: id.optional(),
   compensation: z.object({
-    currency: z.string().trim().min(1),
+    currency: z.string().trim().min(1).optional(),
     interval: z.string().trim().min(1),
     basis: z.enum(["base", "total"]).optional(),
     minimum: z.number().nonnegative().optional(),

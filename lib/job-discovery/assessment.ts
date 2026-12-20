@@ -71,7 +71,7 @@ function fullTime(job: DiscoveryJob): boolean {
 
 function compensationDetail(job: DiscoveryJob): string {
   const salary = job.compensation!;
-  return `${salary.currency} ${salary.interval}; basis: ${salary.basis ?? "unknown"}; minimum: ${salary.minimum ?? "unknown"}; maximum: ${salary.maximum ?? "unknown"}; employment: ${job.employment_type ?? "unknown"}`;
+  return `${salary.currency ?? "unknown currency"} ${salary.interval}; basis: ${salary.basis ?? "unknown"}; minimum: ${salary.minimum ?? "unknown"}; maximum: ${salary.maximum ?? "unknown"}; employment: ${job.employment_type ?? "unknown"}`;
 }
 
 function compensationConstraint(jobs: DiscoveryJob[], profile: SearchProfile): Constraint {
@@ -89,7 +89,7 @@ function compensationConstraint(jobs: DiscoveryJob[], profile: SearchProfile): C
     const a = first.compensation!;
     for (const second of salaryJobs.slice(index + 1)) {
       const b = second.compensation!;
-      if (!a.basis || a.basis !== b.basis || a.currency.toUpperCase() !== b.currency.toUpperCase() ||
+      if (!a.basis || a.basis !== b.basis || !a.currency || !b.currency || a.currency.toUpperCase() !== b.currency.toUpperCase() ||
           !annual(first) || !annual(second) || !fullTime(first) || !fullTime(second)) continue;
       if ((a.maximum !== undefined && b.minimum !== undefined && a.maximum < b.minimum) ||
           (b.maximum !== undefined && a.minimum !== undefined && b.maximum < a.minimum)) {
@@ -105,7 +105,7 @@ function compensationConstraint(jobs: DiscoveryJob[], profile: SearchProfile): C
   const floorEvidence = profileEvidence(profile, `Annual ${floor.basis} floor: ${floor.currency} ${floor.minimumAnnual}`);
   const comparable = salaryJobs.filter((job) =>
     annual(job) && fullTime(job) && job.compensation!.basis === floor.basis &&
-    job.compensation!.currency.toUpperCase() === floor.currency,
+    job.compensation!.currency?.toUpperCase() === floor.currency,
   );
   const violated = comparable.filter((job) =>
     job.compensation!.maximum !== undefined && job.compensation!.maximum! < floor.minimumAnnual!,

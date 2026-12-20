@@ -57,6 +57,20 @@ async function getInboxResponse() {
     jobs: evaluated,
     opportunities,
     applications,
+    discoveryRoleFamilies: taxonomy.families.map((family) => {
+      const titles = taxonomy.titles.filter((title) => title.roleFamilyIds.includes(family.id));
+      const titleIds = new Set(titles.map((title) => title.id));
+      return {
+        id: family.id,
+        label: family.label,
+        terms: [...new Set([
+          family.label,
+          ...titles.map((title) => title.label),
+          ...taxonomy.aliases.filter((alias) => alias.entityType === "role-title" && titleIds.has(alias.entityId))
+            .map((alias) => alias.value),
+        ])],
+      };
+    }),
     applicationOptions: {
       roleFamilies: taxonomy.families.map(({ id, label }) => ({ id, label })),
       tags: [

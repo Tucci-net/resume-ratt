@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
 import { ConfiguredJobSourceSchema, DiscoveryJobSchema } from "@/lib/job-discovery/model";
@@ -16,6 +16,8 @@ import { parseResumeDraftStore, RESUME_DRAFT_STORAGE_KEY } from "@/lib/resume/pe
 import { ApplicationHistory, RecordApplication } from "./application-history";
 import type { ApplicationMutation, SnapshotOption } from "./application-history";
 import { PastedJobForm } from "./pasted-job-form";
+import { applicationEntry, defaultInboxFilters, filterInbox, opportunityEntry } from "@/lib/job-discovery/inbox";
+import type { InboxFilters } from "@/lib/job-discovery/inbox";
 
 const sightingSchema = z.object({
     job: DiscoveryJobSchema,
@@ -52,6 +54,9 @@ const responseSchema = z.object({
   })),
   applications: z.array(ApplicationSchema).optional(),
   applicationHistoryError: z.string().optional(),
+  discoveryRoleFamilies: z.array(z.object({
+    id: z.string(), label: z.string(), terms: z.array(z.string()),
+  })).optional(),
   applicationOptions: z.object({
     roleFamilies: z.array(z.object({ id: z.string(), label: z.string() })),
     tags: z.array(z.object({
@@ -62,13 +67,16 @@ const responseSchema = z.object({
   }).optional(),
 });
 type Inbox = z.infer<typeof responseSchema>;
-type Tab = "new" | "saved" | "dismissed" | "possibly-closed" | "applied";
-const tabs: Tab[] = ["new", "saved", "dismissed", "possibly-closed", "applied"];
+type Tab = "new" | "all" | "saved" | "dismissed" | "possibly-closed" | "applied";
+const tabs: Tab[] = ["new", "all", "saved", "dismissed", "possibly-closed", "applied"];
 const button = "rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800";
 
 export function JobDiscoveryInbox() {
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [tab, setTab] = useState<Tab>("new");
+  const [filters, setFilters] = useState<InboxFilters>(defaultInboxFilters);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showApplied, setShowApplied] = useState(false);
@@ -123,8 +131,9 @@ export function JobDiscoveryInbox() {
     const state = inbox?.states.find((item) => item.sourceId === source.id);
     return state?.lastSuccessfulAt && !state.error;
   });
-  const opportunities = (inbox?.opportunities ?? []).filter(({ sightings, applicationReview }) => {
+  const opportunities = useMemo(() => (inbox?.opportunities ?? []).filter(({ sightings, applicationReview }) => {
     if (tab === "applied") return false;
+    if (tab === "all") return true;
     if (tab === "new" && !showApplied && applicationReview?.visibility === "SUPPRESSED") return false;
     return sightings.some(({ job, match }) => {
     if (tab === "possibly-closed") return job.status === "possibly-closed";
@@ -132,7 +141,37 @@ export function JobDiscoveryInbox() {
     if (match.classification === "SKIP") return false;
     return tab === "new" ? job.status === "new" || job.status === "reviewing" : job.status === "saved";
     });
-  });
+  }), [inbox?.opportunities, showApplied, tab]);
+  const families = useMemo(() => inbox?.discoveryRoleFamilies ?? [], [inbox?.discoveryRoleFamilies]);
+  const jobEntries = useMemo(() => opportunities.map((item) => opportunityEntry(item, inbox?.applications, families)),
+    [opportunities, inbox?.applications, families]);
+  const applicationEntries = useMemo(() => (inbox?.applications ?? []).map((item) =>
+    applicationEntry(item, inbox?.opportunities ?? [], families)),
+  [inbox?.applications, inbox?.opportunities, families]);
+  const jobResults = filterInbox(jobEntries, filters, page, pageSize);
+  const applicationResults = filterInbox(applicationEntries, filters, page, pageSize);
+  const results = tab === "applied" ? applicationResults : jobResults;
+  useEffect(() => { setPage((current) => Math.min(current, results.pages)); }, [results.pages]);
+  const providers = [...new Set([
+    ...(inbox?.sources.map((source) => source.providerId) ?? []),
+    ...(inbox?.opportunities.flatMap((item) => item.sightings.flatMap(({ job }) => job.providerId ? [job.providerId] : [])) ?? []),
+    ...(inbox?.applications?.flatMap((application) => application.opening.providerId ? [application.opening.providerId] : []) ?? []),
+  ])].sort();
+  const sources = [...new Set([
+    ...(inbox?.sources.map((source) => source.id) ?? []),
+    ...(inbox?.opportunities.flatMap((item) => item.sightings.flatMap(({ job }) => job.sourceId ? [job.sourceId] : [])) ?? []),
+    ...(inbox?.applications?.flatMap((application) => application.opening.sourceId ? [application.opening.sourceId] : []) ?? []),
+  ])].sort();
+
+  function changeFilters(update: Partial<InboxFilters>) {
+    setFilters((current) => ({ ...current, ...update }));
+    setPage(1);
+  }
+
+  function changeTab(next: Tab) {
+    setTab(next);
+    setPage(1);
+  }
 
   async function mutateApplication(mutation: ApplicationMutation) {
     const response = await fetch("/api/applications", {
@@ -213,7 +252,7 @@ export function JobDiscoveryInbox() {
     </header>
     {error && <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
     {inbox?.applicationHistoryError && <p role="alert" className="mt-4 text-sm">{inbox.applicationHistoryError}</p>}
-    <PastedJobForm onSaved={() => { setTab("new"); void request("GET"); }} />
+    <PastedJobForm onSaved={() => { changeTab("new"); void request("GET"); }} />
     <div className="my-6 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       <p>Last successful source refresh: {successfulDates.length ? new Date(successfulDates[successfulDates.length - 1]!).toLocaleString() : "Never"}</p>
       <p className="mt-1">{enabled.length} enabled · {healthy.length} healthy · {failed.length} failed · {enabled.length - healthy.length - failed.length} not yet scanned</p>
@@ -223,18 +262,65 @@ export function JobDiscoveryInbox() {
       </p>)}
     </div>
     <nav aria-label="Job status" className="mb-5 flex flex-wrap gap-2">
-      {tabs.map((item) => <button key={item} type="button" className={button} aria-pressed={tab === item} onClick={() => setTab(item)}>
-        {item === "possibly-closed" ? "Possibly Closed" : item[0]?.toUpperCase() + item.slice(1)}
+      {tabs.map((item) => <button key={item} type="button" className={button} aria-pressed={tab === item} onClick={() => changeTab(item)}>
+        {item === "possibly-closed" ? "Possibly Closed" : item === "all" ? "All jobs" : item[0]?.toUpperCase() + item.slice(1)}
       </button>)}
     </nav>
-    {tab === "new" && <label className="mb-4 block text-sm"><input type="checkbox" checked={showApplied} onChange={(event) => setShowApplied(event.target.checked)} /> Show previously applied opportunities</label>}
-    {tab === "applied" && (inbox?.applicationHistoryError ? <p>{inbox.applicationHistoryError}</p> : <ApplicationHistory applications={inbox?.applications ?? []} snapshots={snapshots} snapshotError={snapshotError} onMutation={mutateApplication} />)}
+    {tab === "new" && <label className="mb-4 block text-sm"><input type="checkbox" checked={showApplied} onChange={(event) => { setShowApplied(event.target.checked); setPage(1); }} /> Show previously applied opportunities</label>}
+    <section aria-label="Filter and sort inbox" className="mb-5 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
+      <div className="flex flex-wrap gap-3">
+        <label>Search title, employer or description{" "}<input className={button} value={filters.search} onChange={(event) => changeFilters({ search: event.target.value })} /></label>
+        <label>Source or provider{" "}<select className={button} value={filters.source} onChange={(event) => changeFilters({ source: event.target.value })}>
+          <option value="">All sources</option><option value="pasted">Pasted jobs</option>
+          {providers.map((provider) => <option key={provider} value={`provider:${provider}`}>Provider: {provider}</option>)}
+          {sources.map((source) => <option key={source} value={`source:${source}`}>Source: {source}</option>)}
+        </select></label>
+        <label>Location contains{" "}<input className={button} value={filters.location} onChange={(event) => changeFilters({ location: event.target.value })} /></label>
+        <label>Career / role family{" "}<select className={button} value={filters.roleFamily} onChange={(event) => changeFilters({ roleFamily: event.target.value })}>
+          <option value="">All role families</option><option value="UNKNOWN">Unknown / unclassified</option>
+          {families.map((family) => <option key={family.id} value={family.id}>{family.label}</option>)}
+        </select></label>
+        <label>Review status{" "}<select className={button} value={filters.reviewStatus} onChange={(event) => changeFilters({ reviewStatus: event.target.value })}>
+          <option value="">All review statuses</option>
+          <option value="new">New</option><option value="reviewing">Reviewing</option><option value="saved">Saved</option><option value="dismissed">Dismissed</option><option value="possibly-closed">Possibly closed</option>
+        </select></label>
+        <label>Application status{" "}<select className={button} value={filters.applicationStatus} onChange={(event) => changeFilters({ applicationStatus: event.target.value })}>
+          <option value="">All application statuses</option><option value="NONE">No known application</option><option value="UNKNOWN">Unknown / identity uncertain</option>
+          {["STARTED", "SUBMITTED", "ACKNOWLEDGED", "INTERVIEWING", "REJECTED", "WITHDRAWN", "OFFER", "ACCEPTED", "DECLINED"].map((status) => <option key={status} value={status}>{status}</option>)}
+        </select></label>
+        <label>Compensation{" "}<select className={button} value={filters.compensation} onChange={(event) => {
+          const value = event.target.value;
+          if (value === "all" || value === "known" || value === "unknown") changeFilters({ compensation: value });
+        }}>
+          <option value="all">Any compensation</option><option value="known">Known amount</option><option value="unknown">Unknown amount</option>
+        </select></label>
+        <label>Sort{" "}<select className={button} value={filters.sort} onChange={(event) => {
+          const value = event.target.value;
+          if (value === "current" || value === "newest" || value === "closing" || value === "pull" || value === "relevance") changeFilters({ sort: value });
+        }}>
+          <option value="current">Current review order</option><option value="newest">Newest</option><option value="closing">Closing soon</option><option value="pull">Your Pull</option><option value="relevance">Relevance classification</option>
+        </select></label>
+        <label>Page size{" "}<select className={button} value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}>
+          {[10, 25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+        </select></label>
+        <button type="button" className={button} onClick={() => { setFilters(defaultInboxFilters); setPage(1); }}>Reset filters</button>
+      </div>
+      <label className="mt-3 block"><input type="checkbox" checked={filters.includeUnknown} onChange={(event) => changeFilters({ includeUnknown: event.target.checked })} /> Include unknown metadata when filtering</label>
+      <p className="mt-2 text-neutral-600 dark:text-neutral-400">Role families use recorded application classifications or taxonomy title matches, not inferred qualifications. Application status uses exact identity matches only. Filtering and pages apply to stored results, not provider searches.</p>
+    </section>
+    {inbox && <div className="mb-4 flex flex-wrap items-center gap-3 text-sm" aria-label="Inbox pagination">
+      <p aria-live="polite">{results.total ? `Showing ${(results.page - 1) * pageSize + 1}–${Math.min(results.page * pageSize, results.total)} of ${results.total}` : "0 results"} {tab === "applied" ? "application attempts" : "opportunities"} · Page {results.page} of {results.pages}</p>
+      <button className={button} type="button" disabled={results.page <= 1} onClick={() => setPage(results.page - 1)}>Previous page</button>
+      <button className={button} type="button" disabled={results.page >= results.pages} onClick={() => setPage(results.page + 1)}>Next page</button>
+    </div>}
+    {tab === "applied" && (inbox?.applicationHistoryError ? <p>{inbox.applicationHistoryError}</p> : <ApplicationHistory applications={applicationResults.items.map(({ item }) => item)} uncertainApplicationIds={applicationResults.items.filter(({ uncertain }) => uncertain).map(({ item }) => item.id)} emptyMessage={inbox?.applications?.length ? "No application attempts match this view." : undefined} snapshots={snapshots} snapshotError={snapshotError} onMutation={mutateApplication} />)}
     {tab !== "applied" &&
     <div className="space-y-4">
-      {opportunities.length === 0 && <p className="text-sm text-neutral-500">{inbox ? "No jobs in this view." : "Loading jobs…"}</p>}
-      {opportunities.map((opportunity) => <article key={opportunity.id} className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+      {jobResults.total === 0 && <p className="text-sm text-neutral-500">{inbox ? "No jobs in this view." : "Loading jobs…"}</p>}
+      {jobResults.items.map(({ item: opportunity, uncertain }) => <article key={opportunity.id} className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
         <h2 className="text-lg font-semibold">{opportunity.sightings[0]!.job.title}</h2>
         <p>{opportunity.sightings[0]!.job.companyName ?? "Employer not provided"}</p>
+        {uncertain && <p className="mt-2 text-sm">Included because filter metadata is unknown; review this result.</p>}
         {opportunity.ambiguous && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">Possible duplicate has conflicting or ambiguous evidence; not grouped.</p>}
         {opportunity.applicationReview && opportunity.applicationReview.relation !== "NO_KNOWN_APPLICATION" && <div className="mt-2 text-sm">
           <p>Application history: {opportunity.applicationReview.relation}{opportunity.applicationReview.visibility === "POSSIBLE_REPOST" ? " · POSSIBLE REPOST / REVIEW" : opportunity.applicationReview.visibility === "COVERAGE_UNKNOWN" ? " · Reappearance coverage unknown; review" : opportunity.applicationReview.visibility === "SUPPRESSED" ? " · Previously applied" : ""}</p>
@@ -243,7 +329,7 @@ export function JobDiscoveryInbox() {
             const application = inbox?.applications?.find((item) => item.id === id);
             return application ? <p key={id}>Candidate: {application.opening.employerName} · {application.opening.title}{application.opening.location ? ` · ${application.opening.location}` : ""} · {id}</p> : null;
           })}
-          {opportunity.applicationReview.applicationIds.length > 0 && <button className={button} type="button" onClick={() => setTab("applied")}>Review application history</button>}
+          {opportunity.applicationReview.applicationIds.length > 0 && <button className={button} type="button" onClick={() => changeTab("applied")}>Review application history</button>}
         </div>}
         {opportunity.sightings.length > 1 && <p className="mt-2 text-sm">Grouped {opportunity.sightings.length} sightings: {opportunity.matchReasons.join("; ")}. Status and Pull remain per sighting.</p>}
         {opportunity.assessment ? <AssessmentSummary assessment={opportunity.assessment} /> : <p className="mt-2 text-sm">Assessment unavailable; legacy results are shown below.</p>}
@@ -256,8 +342,8 @@ export function JobDiscoveryInbox() {
         {job.legacyRequisitionIds?.map((value) => <p className="text-sm" key={value}>Historical unscoped requisition: {value}</p>)}
         {job.requisitionEvidenceHistory?.map((evidence, index) => <p className="text-sm break-all" key={`${evidence.observedAt}-${index}`}>Historical requisition: {evidence.rawValue} · Employer: {evidence.employerId} · Issuer: {evidence.namespace} · Observed: {evidence.observedAt} · <a className="underline" href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">Source</a></p>)}
         {job.urlHistory?.map((entry, index) => <p className="text-sm break-all" key={`${entry.observedAt}-${index}`}>Previous URLs ({entry.observedAt}): <a className="underline" href={entry.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.sourceUrl}</a> · <a className="underline" href={entry.applyUrl} target="_blank" rel="noopener noreferrer">{entry.applyUrl}</a></p>)}
-        <p className="text-sm">Title: {job.title}{job.location ? ` · ${job.location}` : ""}</p>
-        <p className="text-sm">Discovered: {job.discoveredAt}{job.firstPublishedAt ? ` · Published: ${job.firstPublishedAt}` : ""}{job.updatedAt ? ` · Updated: ${job.updatedAt}` : ""}</p>
+        <p className="text-sm">Title: {job.title} · Location: {job.location || "Unknown"}</p>
+        <p className="text-sm">Discovered: {job.discoveredAt}{job.firstPublishedAt ? ` · Published: ${job.firstPublishedAt}` : ""}{job.updatedAt ? ` · Updated: ${job.updatedAt}` : ""} · Closes: {job.closingDate ?? "Unknown"}</p>
         <p className="text-sm font-medium">Legacy classification: {match.classification} · Technical fit: {match.technical_fit}</p>
         {match.dismissReason && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Suppressed: {match.dismissReason}</p>}
         <div className="mt-3 space-y-1 text-sm">
@@ -270,7 +356,9 @@ export function JobDiscoveryInbox() {
             UNKNOWN: "Unknown; needs review",
           })[match.location_fit]}</p>
           <p>Compensation fit: {match.compensation_fit}</p>
+          <p>Compensation amount: {job.compensation && (job.compensation.minimum !== undefined || job.compensation.maximum !== undefined) ? `${job.compensation.currency ?? "Currency unknown"} ${job.compensation.minimum ?? "?"}–${job.compensation.maximum ?? "?"} / ${job.compensation.interval}` : "Unknown"}</p>
           <p>Employment type: {match.employment_type ?? "Unknown"}</p>
+          <p>Work arrangement: Not recorded</p>
         </div>
         {match.reasons.length > 0 && <div className="mt-3 text-sm"><p className="font-medium">Why surfaced</p><ul>{match.reasons.map((reason) => <li key={reason}>✓ {reason}</li>)}</ul></div>}
         {match.gaps.length > 0 && <div className="mt-3 text-sm text-neutral-600 dark:text-neutral-400"><p className="font-medium">Review</p><ul>{match.gaps.map((gap) => <li key={gap}>△ {gap}</li>)}</ul></div>}

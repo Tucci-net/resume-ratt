@@ -2,6 +2,74 @@ import { expect, test } from "@playwright/test";
 import { createResumeSnapshot } from "../lib/resume/lifecycle";
 import { createInitialResumeDraftStore, RESUME_DRAFT_STORAGE_KEY } from "../lib/resume/persistence";
 
+test("filters and pages stored jobs and historical application attempts", async ({ page }) => {
+  test.skip(process.env.RESUME_RATT_E2E_PRODUCTION === "true", "Discovery is development-only.");
+  const timestamp = "2026-01-02T00:00:00Z";
+  const opportunities = Array.from({ length: 22 }, (_, index) => {
+    const providerId = index < 20 ? "greenhouse" : "lever";
+    return {
+      id: `${providerId}:${index}`, matchReasons: [], ambiguous: false,
+      applicationReview: { relation: "NO_KNOWN_APPLICATION", reasons: [], applicationIds: [], visibility: "NORMAL" },
+      sightings: [{
+        job: {
+          id: `${providerId}:${index}`, companyName: "Example", title: `Software Engineer ${index + 1}`,
+          description: "Hospital systems", location: "Portland, OR", providerId, sourceId: providerId,
+          sourceJobId: String(index), sourceUrl: `https://example.com/job/${index}`,
+          applyUrl: `https://example.com/job/${index}`, discoveredAt: timestamp, lastSeenAt: timestamp,
+          status: "new", compensation: { currency: "USD", interval: "year", minimum: 80000 },
+        },
+        match: {
+          classification: "REVIEW", technical_fit: "REVIEW", seniority_fit: "Unknown",
+          location_fit: "PREFERRED", compensation_fit: "Unknown", employment_type: null,
+          verified_open: "NOT_VERIFIED", employer_verification: "UNVERIFIED",
+          freshness: { source: "RECENT", review: "RECENT_SOURCE" }, reasons: [], gaps: [],
+        },
+      }],
+    };
+  });
+  const applications = (["STARTED", "SUBMITTED"] as const).map((type, index) => ({
+    id: `00000000-0000-4000-8000-00000000000${index + 1}`, profileId: "synthetic-e2e-user",
+    createdAt: timestamp, createdBy: "USER",
+    opening: { sourceKind: "pasted", jobId: `pasted:${index}`, title: `Historical attempt ${index + 1}`,
+      description: "Original text", discoveredAt: timestamp, lastSeenAt: timestamp },
+    events: [{ id: `00000000-0000-4000-8000-00000000001${index}`, type, recordedAt: timestamp }],
+  }));
+  await page.route("**/api/job-discovery", (route) => route.fulfill({ json: {
+    sources: [], states: [], opportunities, applications,
+    discoveryRoleFamilies: [{ id: "software", label: "Software", terms: ["Software Engineer"] }],
+  } }));
+  await page.goto("/job-discovery");
+  await page.getByRole("button", { name: "All jobs" }).click();
+  await page.getByLabel("Search title, employer or description").fill("hospital");
+  await page.getByLabel("Source or provider").selectOption("provider:greenhouse");
+  await page.getByLabel("Location contains").fill("Portland");
+  await page.getByLabel("Career / role family").selectOption("software");
+  await page.getByLabel("Compensation").selectOption("known");
+  await page.getByLabel("Page size").selectOption("10");
+  await expect(page.getByLabel("Inbox pagination")).toContainText("Showing 1–10 of 20");
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.getByRole("heading", { name: "Software Engineer 11" })).toBeVisible();
+  await expect(page.getByLabel("Inbox pagination")).toContainText("Showing 11–20 of 20");
+  await expect(page.getByLabel("Search title, employer or description")).toHaveValue("hospital");
+  await expect(page.getByLabel("Career / role family")).toHaveValue("software");
+  await expect(page.getByRole("button", { name: "Next page" })).toBeDisabled();
+  await page.getByRole("button", { name: "Previous page" }).click();
+  await expect(page.getByRole("heading", { name: "Software Engineer 1", exact: true })).toBeVisible();
+  await page.getByLabel("Search title, employer or description").fill("not present");
+  await expect(page.getByText("No jobs in this view.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Applied", exact: true }).click();
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page.getByLabel("Inbox pagination")).toContainText("2 application attempts");
+  await page.getByLabel("Application status").selectOption("SUBMITTED");
+  await expect(page.getByRole("heading", { name: "Historical attempt 2" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Historical attempt 1" })).toHaveCount(0);
+  await page.getByLabel("Compensation").selectOption("known");
+  await expect(page.getByText("Included because filter metadata is unknown; review this result.")).toBeVisible();
+  await page.getByLabel("Include unknown metadata when filtering").uncheck();
+  await expect(page.getByText("No application attempts match this view.")).toBeVisible();
+});
+
 test("refreshes and reviews jobs in the discovery inbox", async ({ page }) => {
   test.skip(process.env.RESUME_RATT_E2E_PRODUCTION === "true", "Discovery is development-only.");
   let status = "new";

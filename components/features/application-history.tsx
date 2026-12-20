@@ -147,18 +147,21 @@ export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotErr
   </details>;
 }
 
-export function ApplicationHistory({ applications, snapshots, snapshotError, onMutation }: {
+export function ApplicationHistory({ applications, snapshots, snapshotError, onMutation, uncertainApplicationIds = [], emptyMessage }: {
   applications: Application[]; snapshots: SnapshotOption[]; snapshotError: string;
   onMutation: (mutation: ApplicationMutation) => Promise<void>;
+  uncertainApplicationIds?: string[];
+  emptyMessage?: string;
 }) {
-  if (!applications.length) return <p>No application attempts recorded for this profile.</p>;
+  if (!applications.length) return <p>{emptyMessage ?? "No application attempts recorded for this profile."}</p>;
   return <div className="space-y-4">{applications.map((application) => {
     const state = applicationState(application);
     const active = activeEvents(application);
     const snapshot = linkedResumeSnapshot(application);
     return <article key={application.id} className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       <h2 className="text-lg font-semibold">{application.opening.title}</h2>
-      <p>{application.opening.employerName ?? "Employer not provided"}{application.opening.location ? ` · ${application.opening.location}` : ""}</p>
+      <p>{application.opening.employerName ?? "Employer not provided"} · {application.opening.location ?? "Location unknown"}</p>
+      {uncertainApplicationIds.includes(application.id) && <p>Included because filter metadata is unknown; review this result.</p>}
       <p>Application: {application.id} · Status: {state.status}</p>
       {application.opening.sourceKind === "pasted"
         ? <p>Source: Pasted by you · Job ID: {application.opening.jobId}</p>

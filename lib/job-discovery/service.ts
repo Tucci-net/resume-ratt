@@ -1,5 +1,6 @@
 import { GreenhouseAdapter } from "./greenhouse";
 import { LeverAdapter } from "./lever";
+import { USAJobsAdapter } from "./usajobs";
 import { JsonJobRepository } from "./repository";
 import type { ConfiguredJobSource, DiscoveryJob, EmployerAttestation, NormalizedJob, VerificationObservation } from "./model";
 
@@ -13,6 +14,7 @@ export class JobDiscoveryService {
       lever: new LeverAdapter(),
     },
     private readonly now: () => Date = () => new Date(),
+    private readonly usaJobs: USAJobsAdapter = new USAJobsAdapter(),
   ) {}
 
   async refresh(sources: ConfiguredJobSource[]): Promise<void> {
@@ -28,6 +30,9 @@ export class JobDiscoveryService {
           } else if (source.providerId === "lever") {
             const raw = await this.adapters.lever.fetchJobs(source);
             jobs = raw.map((job) => this.adapters.lever.normalizeJob(job, source));
+          } else if (source.providerId === "usajobs") {
+            const raw = await this.usaJobs.fetchJobs(source);
+            jobs = raw.map((job) => this.usaJobs.normalizeJob(job, source));
           } else {
             throw new Error(`Provider "${source.providerId}" is not implemented.`);
           }
