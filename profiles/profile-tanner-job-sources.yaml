@@ -8,3 +8,15 @@ sources:
     enabled: true
     priority: normal
     tags: []
+  - id: usajobs-portland-it
+    companyName: USAJOBS
+    providerId: usajobs
+    boardId: usajobs
+    careersUrl: https://www.usajobs.gov/
+    enabled: true
+    priority: normal
+    tags: []
+    search:
+      locationName: "Portland, Oregon;Vancouver, Washington"
+      jobCategoryCode: "2210;1550"
+      resultsPerPage: 25

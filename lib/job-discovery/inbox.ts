@@ -1,4 +1,4 @@
-import { applicationState } from "../application-history/model";
+import { activeEvents, applicationState, effectiveEvent } from "../application-history/model";
 import type { Application, ApplicationReview } from "../application-history/model";
 import { hasPhrase } from "./matching";
 import type { JobMatch } from "./matching";
@@ -37,6 +37,7 @@ type Candidate = {
   roleFamilies: string[];
   compensationKnown: boolean;
   publishedAt?: string;
+  newestAt?: string;
   closingDate?: string;
   pull?: number;
   classification?: Classification;
@@ -82,6 +83,19 @@ function opportunityApplicationStatuses(review: ApplicationReview | undefined, a
   return statuses.length ? statuses : ["UNKNOWN"];
 }
 
+function mostRecentApplicationActivity(application: Application): string {
+  const timestamps = activeEvents(application).flatMap((event) => {
+    const value = effectiveEvent(event);
+    if (!value) return [];
+    return [value.occurredAt ?? event.recordedAt];
+  });
+  return timestamps.length
+    ? timestamps.reduce((latest, timestamp) =>
+      Date.parse(timestamp) > Date.parse(latest) ? timestamp : latest,
+    )
+    : application.createdAt;
+}
+
 export function opportunityEntry<T extends InboxOpportunity>(
   opportunity: T, applications: Application[] | undefined, families: RoleFamilyOption[],
 ): InboxEntry<T> {
@@ -117,6 +131,7 @@ export function applicationEntry(
       roleFamilies: recordedFamily ? [recordedFamily] : roleFamilies(opening.title, families),
       compensationKnown: current?.compensationKnown ?? false,
       publishedAt: opening.firstPublishedAt ?? opening.discoveredAt,
+      newestAt: mostRecentApplicationActivity(application),
       closingDate: current?.closingDate,
       pull: current?.pull,
       classification: current?.classification,
@@ -161,8 +176,13 @@ function candidateMatch(item: Candidate, filters: InboxFilters): Result {
 function compareCandidates(a: Candidate[], b: Candidate[], sort: InboxFilters["sort"], now: number): number {
   if (sort === "current") return 0;
   const best = (items: Candidate[], value: (candidate: Candidate) => number) => Math.min(...items.map(value));
-  if (sort === "newest") return best(a, (item) => item.publishedAt ? -Date.parse(item.publishedAt) : Infinity) -
-    best(b, (item) => item.publishedAt ? -Date.parse(item.publishedAt) : Infinity);
+  if (sort === "newest") return best(a, (item) => {
+    const timestamp = item.newestAt ?? item.publishedAt;
+    return timestamp ? -Date.parse(timestamp) : Infinity;
+  }) - best(b, (item) => {
+    const timestamp = item.newestAt ?? item.publishedAt;
+    return timestamp ? -Date.parse(timestamp) : Infinity;
+  });
   if (sort === "pull") return best(a, (item) => item.pull === undefined ? Infinity : -item.pull) -
     best(b, (item) => item.pull === undefined ? Infinity : -item.pull);
   if (sort === "relevance") {
