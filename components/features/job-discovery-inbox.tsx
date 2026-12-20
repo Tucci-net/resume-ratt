@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
-import { ConfiguredJobSourceSchema, DiscoveryJobSchema } from "@/lib/job-discovery/model";
+import { ConfiguredJobSourceSchema, DiscoveryJobSchema, ProviderQuerySummarySchema } from "@/lib/job-discovery/model";
 import { AssessmentSchema } from "@/lib/job-discovery/assessment";
 import type { Assessment } from "@/lib/job-discovery/assessment";
 import { activeVerificationEvents, EmployerVerificationSchema, JobFreshnessSchema } from "@/lib/job-discovery/verification";
@@ -38,6 +38,7 @@ const sightingSchema = z.object({
 });
 const responseSchema = z.object({
   sources: z.array(ConfiguredJobSourceSchema),
+  providerQueries: z.array(ProviderQuerySummarySchema).optional(),
   states: z.array(z.object({
     sourceId: z.string(),
     lastAttemptAt: z.string(),
@@ -260,6 +261,17 @@ export function JobDiscoveryInbox() {
       {failed.map((source) => <p role="alert" className="mt-2 text-red-700 dark:text-red-300" key={source.id}>
         {source.companyName}: {inbox?.states.find((state) => state.sourceId === source.id)?.error}
       </p>)}
+      {!!inbox?.providerQueries?.length && <details className="mt-3">
+        <summary>Planned provider searches</summary>
+        <ul className="mt-2 space-y-2">
+          {inbox.providerQueries.map(({ sourceId, search, addedLocations, unapplied }) => <li key={sourceId}>
+            <p className="font-medium">{sourceId}</p>
+            {search && <p>Locations: {search.locationName ?? "Not restricted"} · Occupational series: {search.jobCategoryCode ?? "Not restricted"} · Agency: {search.organization ?? "Not restricted"} · Keyword: {search.keyword ?? "None"} · Page size: {search.resultsPerPage ?? 100}</p>}
+            {!!addedLocations.length && <p>Added from Search Preferences: {addedLocations.join("; ")}</p>}
+            {!!unapplied.length && <p>Not sent as provider filters: {unapplied.join("; ")}.</p>}
+          </li>)}
+        </ul>
+      </details>}
     </div>
     <nav aria-label="Job status" className="mb-5 flex flex-wrap gap-2">
       {tabs.map((item) => <button key={item} type="button" className={button} aria-pressed={tab === item} onClick={() => changeTab(item)}>

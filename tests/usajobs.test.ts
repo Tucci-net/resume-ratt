@@ -4,10 +4,13 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GreenhouseAdapter } from "../lib/job-discovery/greenhouse";
 import { LeverAdapter } from "../lib/job-discovery/lever";
+import { ConfiguredJobSourceSchema } from "../lib/job-discovery/model";
 import type { ConfiguredJobSource } from "../lib/job-discovery/model";
+import { planProviderQueries } from "../lib/job-discovery/query-planner";
 import { JsonJobRepository } from "../lib/job-discovery/repository";
 import { JobDiscoveryService } from "../lib/job-discovery/service";
 import { USAJobsAdapter } from "../lib/job-discovery/usajobs";
+import { createDefaultSearchPreferences } from "../lib/search-preferences/model";
 
 const source: ConfiguredJobSource = {
   id: "federal-it", companyName: "USAJOBS", providerId: "usajobs", boardId: "usajobs",
@@ -42,6 +45,48 @@ afterEach(async () => {
 });
 
 describe("USAJOBS discovery", () => {
+  it("expands only opted-in USAJOBS scopes and reports preferences not sent to providers", () => {
+    const preferences = createDefaultSearchPreferences("synthetic");
+    preferences.locationRules.preferredLocations = [
+      { city: "Portland", region: "oregon" },
+      { city: "Vancouver", region: "Washington", countryCode: "US" },
+      { city: "Vancouver", region: "British Columbia", countryCode: "CA" },
+    ];
+    preferences.roleFamilyDecisions = [{ roleFamilyId: "systems", status: "approved", rationale: "Fixture", updatedAt: timestamp }];
+    preferences.negativeKeywords = ["fixture keyword"];
+    const board = { ...source, search: undefined };
+    const sources = ConfiguredJobSourceSchema.array().parse([
+      { ...source, expandPreferredLocations: true },
+      { ...source, id: "opted-out" },
+      { ...source, id: "no-location", expandPreferredLocations: true, search: { jobCategoryCode: "1550" } },
+      { ...board, id: "greenhouse", providerId: "greenhouse" },
+      { ...board, id: "lever", providerId: "lever" },
+      { ...source, id: "disabled", enabled: false },
+    ]);
+    const planned = planProviderQueries(sources, preferences);
+    const [optedIn, unchanged, unbounded, greenhouse, lever] = planned;
+    expect(optedIn?.retrieval.search).toEqual({ ...source.search, locationName: "Portland, Oregon;Vancouver, Washington" });
+    expect(optedIn?.summary).toMatchObject({
+      addedLocations: ["Vancouver, Washington"],
+      unapplied: expect.arrayContaining([
+        "Role-family decisions (not federal occupational series)", "Negative keywords",
+        expect.stringContaining("Some preferred locations"),
+      ]),
+    });
+    expect(unchanged?.retrieval.search).toEqual(source.search);
+    expect(unchanged?.summary.unapplied).toContain("Preferred locations (expansion is not enabled for this source)");
+    expect(unbounded?.retrieval.search).toEqual({ jobCategoryCode: "1550" });
+    expect(unbounded?.summary.unapplied).toContain("Preferred locations (expansion requires a configured LocationName)");
+    expect(greenhouse?.retrieval).toBe(sources[3]);
+    expect(lever?.retrieval).toBe(sources[4]);
+    for (const result of [greenhouse, lever]) {
+      expect(result?.summary).toMatchObject({
+        addedLocations: [], unapplied: expect.arrayContaining(["Preferred locations (not supported for board refresh)"]),
+      });
+    }
+    expect(planned.map(({ summary }) => summary.sourceId)).not.toContain("disabled");
+  });
+
   it("reads API credentials from the server environment", async () => {
     vi.stubEnv("USAJOBS_USER_AGENT", "user@example.invalid");
     vi.stubEnv("USAJOBS_API_KEY", "environment-test-key");
@@ -132,18 +177,40 @@ describe("USAJOBS discovery", () => {
     const file = path.join(directory, "jobs.json");
     const repo = new JsonJobRepository(file);
     let response: Response = page([item("1")], 1);
-    const adapter = new USAJobsAdapter(async () => response, () => new Date(timestamp), credentials);
+    const requested: URL[] = [];
+    const adapter = new USAJobsAdapter(async (input) => {
+      requested.push(new URL(String(input)));
+      return response.clone();
+    }, () => new Date(timestamp), credentials);
     const service = new JobDiscoveryService(repo, { greenhouse: new GreenhouseAdapter(), lever: new LeverAdapter() }, () => new Date(timestamp), adapter);
     await service.refresh([source]);
     await repo.setPull("federal-it:1", 5, "Public service");
+    await repo.setStatus("federal-it:1", "saved");
+    const preferences = createDefaultSearchPreferences("synthetic");
+    preferences.locationRules.preferredLocations = [{ city: "Vancouver", region: "Washington" }];
+    const expanded = {
+      ...source, expandPreferredLocations: true, search: { ...source.search, jobCategoryCode: "2210;1550" },
+    };
+    const planned = planProviderQueries([expanded], preferences).map(({ retrieval }) => retrieval);
+    await service.refresh(planned);
+    expect(Object.fromEntries(requested[1]!.searchParams)).toEqual({
+      LocationName: "Portland, Oregon;Vancouver, Washington", JobCategoryCode: "2210;1550",
+      ResultsPerPage: "2", Page: "1", Fields: "Full",
+    });
+    expect((await repo.list()).map(({ id }) => id)).toEqual(["federal-it:1"]);
+    expect(await repo.get("federal-it:1")).toMatchObject({
+      status: "saved", pull: 5, rawSource: { search: planned[0]!.search, item: item("1") },
+    });
     response = new Response("", { status: 503 });
-    await service.refresh([source]);
+    await service.refresh(planned);
     expect((await repo.sourceStates())[0]?.error).toContain("HTTP 503");
-    expect(await repo.get("federal-it:1")).toMatchObject({ status: "new", pull: 5 });
+    expect(await repo.get("federal-it:1")).toMatchObject({
+      status: "saved", pull: 5, rawSource: { search: planned[0]!.search },
+    });
     response = page([], 0);
     await service.refresh([{ ...source, search: { keyword: "different" } }]);
     expect(await new JsonJobRepository(file).get("federal-it:1")).toMatchObject({
-      status: "new", pull: 5, pull_reason: "Public service", rawSource: { item: item("1") },
+      status: "saved", pull: 5, pull_reason: "Public service", rawSource: { item: item("1") },
     });
   });
 });

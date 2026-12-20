@@ -33,6 +33,14 @@ export const ConfiguredJobSourceSchema = z.object({
   priority: z.enum(["high", "normal", "low"]),
   tags: z.array(z.string().trim().min(1)),
   search: USAJobsSearchSchema.optional(),
+  expandPreferredLocations: z.boolean().optional(),
+});
+
+export const ProviderQuerySummarySchema = z.object({
+  sourceId: id,
+  search: USAJobsSearchSchema.optional(),
+  addedLocations: z.array(z.string()),
+  unapplied: z.array(z.string()),
 });
 
 export const JobStatusSchema = z.enum([
