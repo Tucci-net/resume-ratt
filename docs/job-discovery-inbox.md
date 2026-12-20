@@ -20,9 +20,13 @@ matches and the effective application event state. Probable matches remain
 unknown. The Applied tab continues to show individual application attempts,
 including history without a current job; missing job metadata remains unknown.
 
-The default sort preserves existing review order. Newest uses publication date
-when available, otherwise discovery date. Closing soon orders upcoming closing
-dates first, then past dates, then unknown dates. Pull uses the user's assigned
-value; relevance uses the existing classification. Ties preserve the original
-order. Page size changes only the stored inbox view and does not limit provider
+The default sort preserves existing review order. In job-result views, Newest
+uses publication date when available, otherwise discovery date. In Applied,
+Newest uses the latest effective application event's occurrence date when
+recorded, otherwise its recorded date; if no effective event remains, it falls
+back to attempt creation time. Opening publication dates do not determine
+application-attempt order. Closing soon orders upcoming closing dates first,
+then past dates, then unknown dates. Pull uses the user's assigned value;
+relevance uses the existing classification. Ties preserve the original order.
+Page size changes only the stored inbox view and does not limit provider
 fetches.

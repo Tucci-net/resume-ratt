@@ -24,13 +24,13 @@ function opportunity(sighting: NormalizedJob, classification: "STRONG" | "REVIEW
   return { sightings: [{ job: sighting, match: { classification } }] };
 }
 
-function application(id: string, type: "STARTED" | "SUBMITTED", opening = {
+function application(id: string, type: "STARTED" | "SUBMITTED", opening: Application["opening"] = {
   sourceKind: "pasted", jobId: "pasted:one", title: "Historical Analyst",
   description: "Original text", discoveredAt: date, lastSeenAt: date,
-}): Application {
+}, createdAt = date, activity: { recordedAt: string; occurredAt?: string } = { recordedAt: date }): Application {
   return ApplicationSchema.parse({
-    id, profileId: "user", createdAt: date, createdBy: "USER", opening,
-    events: [{ id: "00000000-0000-4000-8000-000000000010", type, recordedAt: date }],
+    id, profileId: "user", createdAt, createdBy: "USER", opening,
+    events: [{ id: "00000000-0000-4000-8000-000000000010", type, ...activity }],
   });
 }
 
@@ -115,5 +115,75 @@ describe("stored inbox filtering", () => {
     const probable = opportunityEntry({ ...matching, applicationReview: { ...matching.applicationReview!, relation: "PROBABLE" } }, [corrected], families);
     expect(filterInbox([probable], { ...defaultInboxFilters, applicationStatus: "STARTED", includeUnknown: false }, 1, 10).total).toBe(0);
     expect(filterInbox([probable], { ...defaultInboxFilters, applicationStatus: "UNKNOWN" }, 1, 10).total).toBe(1);
+  });
+
+  it("sorts old postings by recent application activity ahead of newer postings with older activity", () => {
+    const oldPostingRecentActivity = application(
+      "00000000-0000-4000-8000-000000000003", "SUBMITTED",
+      { ...started.opening, firstPublishedAt: "2020-01-01T00:00:00Z" },
+      "2026-01-03T00:00:00Z",
+      { recordedAt: "2026-01-04T00:00:00Z", occurredAt: "2026-02-01T00:00:00Z" },
+    );
+    const newPostingOlderActivity = application(
+      "00000000-0000-4000-8000-000000000004", "SUBMITTED",
+      { ...started.opening, firstPublishedAt: "2026-03-01T00:00:00Z" },
+      "2025-01-03T00:00:00Z",
+      { recordedAt: "2025-01-04T00:00:00Z", occurredAt: "2025-02-01T00:00:00Z" },
+    );
+    const result = filterInbox(
+      [oldPostingRecentActivity, newPostingOlderActivity].map((item) => applicationEntry(item, [], families)),
+      { ...defaultInboxFilters, sort: "newest" }, 1, 10,
+    );
+    expect(result.items.map(({ item }) => item.id)).toEqual([
+      oldPostingRecentActivity.id, newPostingOlderActivity.id,
+    ]);
+  });
+
+  it("keeps multiple attempts for the same job distinct and orders by each attempt's activity", () => {
+    const opening = { ...started.opening, jobId: "board:shared", firstPublishedAt: "2026-03-01T00:00:00Z" };
+    const earlierAttempt = application(
+      "00000000-0000-4000-8000-000000000005", "STARTED", opening,
+      "2026-01-01T00:00:00Z", { recordedAt: "2026-01-02T00:00:00Z" },
+    );
+    const laterAttempt = application(
+      "00000000-0000-4000-8000-000000000006", "SUBMITTED", opening,
+      "2026-01-03T00:00:00Z", { recordedAt: "2026-01-04T00:00:00Z" },
+    );
+    const result = filterInbox(
+      [earlierAttempt, laterAttempt].map((item) => applicationEntry(item, [], families)),
+      { ...defaultInboxFilters, sort: "newest" }, 1, 10,
+    );
+    expect(result.total).toBe(2);
+    expect(result.items.map(({ item }) => item.id)).toEqual([laterAttempt.id, earlierAttempt.id]);
+  });
+
+  it("falls back to attempt creation for fully retracted activity and leaves missing opening metadata unknown", () => {
+    const noOptionalMetadata: Application["opening"] = {
+      sourceKind: "pasted", jobId: "pasted:unknown", title: "Unknown metadata",
+      description: "Original text", discoveredAt: "2020-01-01T00:00:00Z", lastSeenAt: "2020-01-01T00:00:00Z",
+    };
+    const retracted = ApplicationSchema.parse({
+      ...application(
+        "00000000-0000-4000-8000-000000000007", "STARTED", noOptionalMetadata,
+        "2026-01-20T00:00:00Z", { recordedAt: "2026-01-21T00:00:00Z" },
+      ),
+      events: [
+        { id: "00000000-0000-4000-8000-000000000010", type: "STARTED", recordedAt: "2026-01-21T00:00:00Z" },
+        { id: "00000000-0000-4000-8000-000000000011", type: "RETRACTION", recordedAt: "2026-01-22T00:00:00Z",
+          referencesEventId: "00000000-0000-4000-8000-000000000010", reason: "Retract test event" },
+      ],
+    });
+    const newerPosting = application(
+      "00000000-0000-4000-8000-000000000008", "STARTED",
+      { ...started.opening, firstPublishedAt: "2026-03-01T00:00:00Z" },
+      "2026-01-01T00:00:00Z", { recordedAt: "2026-01-19T00:00:00Z" },
+    );
+    const result = filterInbox(
+      [newerPosting, retracted].map((item) => applicationEntry(item, [], families)),
+      { ...defaultInboxFilters, sort: "newest" }, 1, 10,
+    );
+    expect(result.items.map(({ item }) => item.id)).toEqual([retracted.id, newerPosting.id]);
+    expect(retracted.opening).not.toHaveProperty("employerName");
+    expect(retracted.opening).not.toHaveProperty("location");
   });
 });
