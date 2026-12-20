@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
-import type { EmployerAttestation, NormalizedJob, VerificationObservation } from "@/lib/job-discovery/model";
+import type { DiscoveryJob, EmployerAttestation, VerificationObservation } from "@/lib/job-discovery/model";
 
 export type VerificationSubmission = {
   observation: VerificationObservation;
@@ -12,7 +12,7 @@ export type VerificationSubmission = {
 };
 
 interface RecordVerificationModalProps {
-  job: NormalizedJob;
+  job: DiscoveryJob;
   isOpen: boolean;
   onClose: () => void;
   correctsEventId?: string;

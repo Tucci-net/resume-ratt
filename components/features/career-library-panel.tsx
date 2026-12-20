@@ -21,7 +21,7 @@ import {
 import { proposeCareerLibraryVariant } from "@/lib/resume/lifecycle";
 import { splitResumeItems } from "@/lib/resume/format";
 import { findEvidenceOverlap } from "@/lib/tailoring/matching";
-import type { NormalizedJob } from "@/lib/job-discovery/model";
+import type { DiscoveryJob } from "@/lib/job-discovery/model";
 import {
   isNativeWorkspaceBackup,
   parseResumeJson,
@@ -92,7 +92,7 @@ export function CareerLibraryPanel({
   draftId: string;
   careerLibrary: ReturnType<typeof useCareerLibrary>;
   onWorkspaceImport: (contents: string) => void;
-  selectedJob?: NormalizedJob;
+  selectedJob?: DiscoveryJob;
 }) {
   const {
     items,
@@ -1798,7 +1798,7 @@ function CareerLibraryItemCard({
 }: {
   item: CareerLibraryItem;
   evidenceRecords: EvidenceRecord[];
-  selectedJob?: NormalizedJob;
+  selectedJob?: DiscoveryJob;
   onEvidenceStatus: (
     id: string,
     status: EvidenceVerificationStatus,

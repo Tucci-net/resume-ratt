@@ -21,6 +21,7 @@ import { CareerLibraryPanel } from "@/components/features/career-library-panel";
 import { ResumeContentEditor } from "@/components/features/resume-content-editor";
 import { ResumeDocument } from "@/components/features/resume-document";
 import { ResumePdfDocument } from "@/components/features/resume-pdf-document";
+import { SnapshotApplicationHandoff } from "@/components/features/snapshot-application-handoff";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useResumeDrafts } from "@/hooks/use-resume-drafts";
 import { useCareerLibrary } from "@/hooks/use-career-library";
@@ -29,8 +30,8 @@ import {
   INITIAL_RESUME,
   RESUME_FONTS,
 } from "@/lib/resume/model";
-import { NormalizedJobSchema } from "@/lib/job-discovery/model";
-import type { NormalizedJob } from "@/lib/job-discovery/model";
+import { DiscoveryJobSchema } from "@/lib/job-discovery/model";
+import type { DiscoveryJob } from "@/lib/job-discovery/model";
 import type {
   ResumeContent,
   ResumeFontOption,
@@ -119,11 +120,14 @@ export function ResumeBuilder() {
   const [selectedJobId, setSelectedJobId] = useState("");
   const [requestedDraftId, setRequestedDraftId] = useState("");
   const [tailoringDraftId, setTailoringDraftId] = useState("");
-  const [selectedJob, setSelectedJob] = useState<NormalizedJob | null>(null);
+  const [selectedJob, setSelectedJob] = useState<DiscoveryJob | null>(null);
   const [selectedJobError, setSelectedJobError] = useState("");
   const [snapshotError, setSnapshotError] = useState("");
+  const [snapshotSuccess, setSnapshotSuccess] = useState<{ id: string; created: boolean } | null>(null);
+  const [snapshotSaving, setSnapshotSaving] = useState(false);
   const [exportError, setExportError] = useState("");
   const [selectedSnapshotId, setSelectedSnapshotId] = useState("");
+  const snapshotBusy = useRef(false);
   const googleFontReady = useRef<Promise<void>>(Promise.resolve());
   const restoredDraftSelection = useRef(false);
   const resume = activeDraft?.resume ?? INITIAL_RESUME;
@@ -157,21 +161,29 @@ export function ResumeBuilder() {
   }
 
   function submitResume() {
+    if (snapshotBusy.current) return;
+    snapshotBusy.current = true;
+    setSnapshotSaving(true);
+    setSnapshotSuccess(null);
+    setSnapshotError("");
     try {
       if (selectedJobId && (!selectedJob || activeDraft?.id !== tailoringDraftId)) {
         throw new Error("Create or select the job-specific Working Draft before saving its snapshot.");
       }
-      const snapshot = submitActiveDraft(
+      const result = submitActiveDraft(
         selectedJobId || targetApplicationId,
         careerLibrary.items,
         careerLibrary.artifactReferences,
       );
-      setSelectedSnapshotId(snapshot.id);
-      setSnapshotError("");
+      setSelectedSnapshotId(result.snapshot.id);
+      setSnapshotSuccess({ id: result.snapshot.id, created: result.created });
     } catch (error) {
       setSnapshotError(
         error instanceof Error ? error.message : "The resume snapshot could not be saved.",
       );
+    } finally {
+      snapshotBusy.current = false;
+      setSnapshotSaving(false);
     }
   }
 
@@ -197,7 +209,7 @@ export function ResumeBuilder() {
           const message = z.object({ error: z.string() }).safeParse(payload);
           throw new Error(message.success ? message.data.error : `Job lookup failed (${response.status}).`);
         }
-        return NormalizedJobSchema.parse(payload);
+        return DiscoveryJobSchema.parse(payload);
       })
       .then((job) => {
         if (job.id !== jobId) throw new Error("The resolved posting does not match the selected job ID.");
@@ -228,7 +240,7 @@ export function ResumeBuilder() {
   function createJobSpecificDraft() {
     if (!selectedJob) return;
     const draftId = duplicateActiveDraft(
-      `${selectedJob.companyName} - ${selectedJob.title}`,
+      selectedJob.companyName ? `${selectedJob.companyName} - ${selectedJob.title}` : selectedJob.title,
     );
     setTailoringDraftId(draftId);
     restoredDraftSelection.current = true;
@@ -589,12 +601,12 @@ export function ResumeBuilder() {
               <p role="alert" className="mt-2">{selectedJobError}</p>
             ) : selectedJob ? (
               <>
-                <h2 className="mt-2 text-lg font-semibold">{selectedJob.companyName} · {selectedJob.title}</h2>
-                <p className="mt-1">Source: {selectedJob.sourceId} ({selectedJob.providerId})</p>
+                <h2 className="mt-2 text-lg font-semibold">{selectedJob.companyName ?? "Employer not provided"} · {selectedJob.title}</h2>
+                <p className="mt-1">Source: {selectedJob.sourceKind === "pasted" ? "Pasted by you" : `${selectedJob.sourceId} (${selectedJob.providerId})`}</p>
                 <p className="mt-1 break-all">Job ID: <code>{selectedJob.id}</code></p>
                 <div className="mt-3 whitespace-pre-wrap border-t border-blue-200 pt-3 dark:border-blue-900">
                   <p className="font-medium">Available job description</p>
-                  <p className="mt-1">{selectedJob.description?.trim() || "No job description was included in this posting."}</p>
+                  <p className="mt-1 break-words">{selectedJob.description || "No job description was included in this posting."}</p>
                 </div>
                 {tailoringDraftId === activeDraft.id ? (
                   <p role="status" className="mt-3">Job-specific Working Draft: {activeDraft.name}</p>
@@ -1015,20 +1027,29 @@ export function ResumeBuilder() {
           <button
             type="button"
             onClick={submitResume}
-            disabled={Boolean(selectedJobId && (!selectedJob || activeDraft.id !== tailoringDraftId))}
+            disabled={snapshotSaving || Boolean(selectedJobId && (!selectedJob || activeDraft.id !== tailoringDraftId))}
             className="rounded-md border border-blue-600 bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
           >
-            Mark as submitted
+            Create Submitted Snapshot
           </button>
           <span className="text-xs text-neutral-500">
-            Saves an immutable submission snapshot; this working draft stays editable.
+            Saves an immutable resume snapshot; it does not submit an application. The Working Draft stays editable.
           </span>
+          {snapshotSuccess && (
+            <p role="status" aria-live="polite" className="w-full text-sm text-green-700 dark:text-green-400">
+              {snapshotSuccess.created ? "Submitted Snapshot created" : "Unchanged snapshot already existed; reused it"}:
+              {" "}<code>{snapshotSuccess.id}</code>. The snapshot is saved in this browser; your Working Draft remains editable.
+            </p>
+          )}
           {snapshotError && (
             <p role="alert" className="w-full text-sm text-red-600">
               {snapshotError}
             </p>
           )}
         </div>
+        {snapshotSuccess && selectedJobId && store.snapshots
+          .filter((snapshot) => snapshot.id === snapshotSuccess.id && snapshot.targetApplicationId === selectedJobId)
+          .map((snapshot) => <SnapshotApplicationHandoff key={snapshot.id} jobId={selectedJobId} snapshot={snapshot} />)}
         {staleReferences.length > 0 && (
           <p
             role="status"

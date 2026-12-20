@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import type { NormalizedJob } from "../job-discovery/model";
+import type { DiscoveryJob } from "../job-discovery/model";
 import { ApplicationEventSchema, ApplicationSchema, ApplicationStoreSchema, ResumeSnapshotLinkSchema, activeEvents } from "./model";
 import type { Application, ApplicationContext, EventValue } from "./model";
 
@@ -19,10 +19,20 @@ export class JsonApplicationRepository {
     return (await this.read(profileId)).applications;
   }
 
-  async create(profileId: string, job: NormalizedJob, boardId: string | undefined, type: "STARTED" | "SUBMITTED", occurredAt?: string, resumeSnapshot?: z.infer<typeof ResumeSnapshotLinkSchema>, applicationContext?: ApplicationContext): Promise<Application> {
+  async create(profileId: string, job: DiscoveryJob, boardId: string | undefined, type: "STARTED" | "SUBMITTED", occurredAt?: string, resumeSnapshot?: z.infer<typeof ResumeSnapshotLinkSchema>, applicationContext?: ApplicationContext): Promise<Application> {
     const recordedAt = this.now().toISOString();
     this.validateOccurredAt(occurredAt, recordedAt);
-    const opening = {
+    const opening = job.sourceKind === "pasted" ? {
+      sourceKind: "pasted" as const,
+      title: job.title,
+      jobId: job.id,
+      description: job.description,
+      discoveredAt: job.discoveredAt,
+      lastSeenAt: job.lastSeenAt,
+      ...(job.companyName ? { employerName: job.companyName } : {}),
+      ...(job.location ? { location: job.location } : {}),
+    } : {
+      sourceKind: "provider" as const,
       employerId: job.employerId, employerName: job.companyName, title: job.title, location: job.location,
       jobId: job.id, sourceId: job.sourceId, providerId: job.providerId, boardId, sourceJobId: job.sourceJobId,
       sourceUrl: job.sourceUrl, applyUrl: job.applyUrl, urlHistory: job.urlHistory,
@@ -46,16 +56,24 @@ export class JsonApplicationRepository {
     type: "CORRECTION"; referencesEventId: string; reason: string; replacement: EventValue;
   } | {
     type: "RETRACTION"; referencesEventId: string; reason: string;
+  } | {
+    type: "RESUME_SNAPSHOT_LINKED"; snapshot: z.infer<typeof ResumeSnapshotLinkSchema>;
   }): Promise<Application> {
     const recordedAt = this.now().toISOString();
     const occurredAt = input.type === "CORRECTION" ? input.replacement.occurredAt
-      : input.type === "RETRACTION" ? undefined : input.occurredAt;
+      : input.type === "RETRACTION" || input.type === "RESUME_SNAPSHOT_LINKED" ? undefined : input.occurredAt;
     this.validateOccurredAt(occurredAt, recordedAt);
     const event = ApplicationEventSchema.parse({ ...input, id: randomUUID(), recordedAt });
     let updated: Application | undefined;
     await this.update(profileId, (applications) => {
       const application = applications.find((item) => item.id === applicationId);
       if (!application) throw new ApplicationInputError("Application not found in this profile.");
+      if (event.type === "RESUME_SNAPSHOT_LINKED" &&
+          (application.resumeSnapshot?.id === event.snapshot.id ||
+            application.events.some((item) => item.type === "RESUME_SNAPSHOT_LINKED" && item.snapshot.id === event.snapshot.id))) {
+        updated = application;
+        return;
+      }
       if ((event.type === "CORRECTION" || event.type === "RETRACTION") &&
           !activeEvents(application).some((item) => item.id === event.referencesEventId)) {
         throw new ApplicationInputError("Event not found or already corrected/retracted.");

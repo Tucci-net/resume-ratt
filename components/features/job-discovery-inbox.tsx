@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
-import { ConfiguredJobSourceSchema, NormalizedJobSchema } from "@/lib/job-discovery/model";
+import { ConfiguredJobSourceSchema, DiscoveryJobSchema } from "@/lib/job-discovery/model";
 import { AssessmentSchema } from "@/lib/job-discovery/assessment";
 import type { Assessment } from "@/lib/job-discovery/assessment";
 import { activeVerificationEvents, EmployerVerificationSchema, JobFreshnessSchema } from "@/lib/job-discovery/verification";
-import type { JobStatus, NormalizedJob } from "@/lib/job-discovery/model";
+import type { DiscoveryJob, JobStatus } from "@/lib/job-discovery/model";
 import { RecordVerificationModal } from "./record-verification-modal";
 import type { VerificationSubmission } from "./record-verification-modal";
 import { VerificationStatus } from "./verification-status";
@@ -15,9 +15,10 @@ import { ApplicationReviewSchema, ApplicationSchema, ApplicationTagEntityTypeSch
 import { parseResumeDraftStore, RESUME_DRAFT_STORAGE_KEY } from "@/lib/resume/persistence";
 import { ApplicationHistory, RecordApplication } from "./application-history";
 import type { ApplicationMutation, SnapshotOption } from "./application-history";
+import { PastedJobForm } from "./pasted-job-form";
 
 const sightingSchema = z.object({
-    job: NormalizedJobSchema,
+    job: DiscoveryJobSchema,
     match: z.object({
       classification: z.enum(["STRONG", "REVIEW", "STRETCH", "SKIP"]),
       technical_fit: z.enum(["STRONG", "REVIEW", "STRETCH"]),
@@ -74,7 +75,7 @@ export function JobDiscoveryInbox() {
   const [snapshots, setSnapshots] = useState<SnapshotOption[]>([]);
   const [snapshotError, setSnapshotError] = useState("");
   const [snapshotsLoaded, setSnapshotsLoaded] = useState(false);
-  const [verificationModal, setVerificationModal] = useState<{ job: NormalizedJob; correctsEventId?: string } | null>(null);
+  const [verificationModal, setVerificationModal] = useState<{ job: DiscoveryJob; correctsEventId?: string } | null>(null);
 
   const request = useCallback(async (method: "GET" | "POST" | "PATCH", body?: object) => {
     setBusy(true);
@@ -169,7 +170,7 @@ export function JobDiscoveryInbox() {
         const message = z.object({ error: z.string() }).safeParse(payload);
         throw new Error(message.success ? message.data.error : `Request failed (${response.status}).`);
       }
-      NormalizedJobSchema.parse(payload);
+      DiscoveryJobSchema.parse(payload);
       await request("GET");
       setVerificationModal(null);
     } catch (err) {
@@ -190,7 +191,7 @@ export function JobDiscoveryInbox() {
         const message = z.object({ error: z.string() }).safeParse(payload);
         throw new Error(message.success ? message.data.error : `Request failed (${response.status}).`);
       }
-      NormalizedJobSchema.parse(payload);
+      DiscoveryJobSchema.parse(payload);
       await request("GET");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to retract verification.");
@@ -204,7 +205,7 @@ export function JobDiscoveryInbox() {
       <div>
         <p className="text-sm font-medium text-blue-600 dark:text-blue-400">Search Intelligence</p>
         <h1 className="mt-2 text-3xl font-semibold">Job Discovery</h1>
-        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">Local inbox for explicitly configured public job boards.</p>
+        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">Local inbox for pasted jobs and explicitly configured public job boards.</p>
       </div>
       <button type="button" className={button} disabled={busy || !enabled.length} onClick={() => void request("POST")}>
         {busy ? "Working…" : "Refresh Jobs"}
@@ -212,6 +213,7 @@ export function JobDiscoveryInbox() {
     </header>
     {error && <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
     {inbox?.applicationHistoryError && <p role="alert" className="mt-4 text-sm">{inbox.applicationHistoryError}</p>}
+    <PastedJobForm onSaved={() => { setTab("new"); void request("GET"); }} />
     <div className="my-6 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       <p>Last successful source refresh: {successfulDates.length ? new Date(successfulDates[successfulDates.length - 1]!).toLocaleString() : "Never"}</p>
       <p className="mt-1">{enabled.length} enabled · {healthy.length} healthy · {failed.length} failed · {enabled.length - healthy.length - failed.length} not yet scanned</p>
@@ -232,7 +234,7 @@ export function JobDiscoveryInbox() {
       {opportunities.length === 0 && <p className="text-sm text-neutral-500">{inbox ? "No jobs in this view." : "Loading jobs…"}</p>}
       {opportunities.map((opportunity) => <article key={opportunity.id} className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
         <h2 className="text-lg font-semibold">{opportunity.sightings[0]!.job.title}</h2>
-        <p>{opportunity.sightings[0]!.job.companyName}</p>
+        <p>{opportunity.sightings[0]!.job.companyName ?? "Employer not provided"}</p>
         {opportunity.ambiguous && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">Possible duplicate has conflicting or ambiguous evidence; not grouped.</p>}
         {opportunity.applicationReview && opportunity.applicationReview.relation !== "NO_KNOWN_APPLICATION" && <div className="mt-2 text-sm">
           <p>Application history: {opportunity.applicationReview.relation}{opportunity.applicationReview.visibility === "POSSIBLE_REPOST" ? " · POSSIBLE REPOST / REVIEW" : opportunity.applicationReview.visibility === "COVERAGE_UNKNOWN" ? " · Reappearance coverage unknown; review" : opportunity.applicationReview.visibility === "SUPPRESSED" ? " · Previously applied" : ""}</p>
@@ -246,8 +248,8 @@ export function JobDiscoveryInbox() {
         {opportunity.sightings.length > 1 && <p className="mt-2 text-sm">Grouped {opportunity.sightings.length} sightings: {opportunity.matchReasons.join("; ")}. Status and Pull remain per sighting.</p>}
         {opportunity.assessment ? <AssessmentSummary assessment={opportunity.assessment} /> : <p className="mt-2 text-sm">Assessment unavailable; legacy results are shown below.</p>}
         {opportunity.sightings.length > 1 && opportunity.sightings.some(({ match }) => match.freshness.review === "CONFLICT") && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">At least one sighting has closure evidence; review all sources before applying.</p>}
-        {opportunity.sightings.map(({ job, match }) => <section key={job.id} aria-label={`Sighting ${job.sourceId}: ${job.sourceJobId}`} className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-        <p className="break-all text-sm font-medium">Source: {job.sourceId} ({job.providerId}) · Job ID: {job.sourceJobId} · Status: {job.status}</p>
+        {opportunity.sightings.map(({ job, match }) => <section key={job.id} aria-label={job.sourceKind === "pasted" ? `Pasted job ${job.id}` : `Sighting ${job.sourceId}: ${job.sourceJobId}`} className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <p className="break-all text-sm font-medium">{job.sourceKind === "pasted" ? `Source: Pasted by you · Job ID: ${job.id}` : `Source: ${job.sourceId} (${job.providerId}) · Job ID: ${job.sourceJobId}`} · Status: {job.status}</p>
         {job.employerId && <p className="text-sm">Employer ID: {job.employerId}</p>}
         {job.requisitionId && <p className="text-sm">Requisition ID: {job.requisitionId}{job.requisitionEvidence ? ` · Issuer: ${job.requisitionEvidence.namespace} · Field: ${job.requisitionEvidence.sourceField} · Observed: ${job.requisitionEvidence.observedAt}` : " (unscoped historical evidence)"}</p>}
         {job.requisitionEvidence && <p className="text-sm break-all">Raw requisition: {job.requisitionEvidence.rawValue} · <a className="underline" href={job.requisitionEvidence.sourceUrl} target="_blank" rel="noopener noreferrer">Source</a></p>}
@@ -286,11 +288,11 @@ export function JobDiscoveryInbox() {
           </li>)}</ul>
         </details>}
         <PullEditor job={job} busy={busy} onSave={(pull, pull_reason) => void request("PATCH", { id: job.id, pull, pull_reason })} />
-        {!inbox?.applicationHistoryError && <RecordApplication jobId={job.id} snapshots={snapshots} snapshotsLoaded={snapshotsLoaded} snapshotError={snapshotError} classificationOptions={inbox?.applicationOptions} onMutation={mutateApplication} />}
+        {!inbox?.applicationHistoryError && <RecordApplication job={job} snapshots={snapshots} snapshotsLoaded={snapshotsLoaded} snapshotError={snapshotError} classificationOptions={inbox?.applicationOptions} onMutation={mutateApplication} />}
         <div className="mt-4 flex flex-wrap gap-2">
           <Link className={button} href={`/resume?jobId=${encodeURIComponent(job.id)}`}>Tailor this job</Link>
-          <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>
-          {job.applyUrl !== job.sourceUrl && <a className={button} href={job.applyUrl} target="_blank" rel="noopener noreferrer">Application link</a>}
+          {job.sourceUrl && <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>}
+          {job.applyUrl && job.applyUrl !== job.sourceUrl && <a className={button} href={job.applyUrl} target="_blank" rel="noopener noreferrer">Application link</a>}
           <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal({ job })}>Record verification</button>
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "saved")}>Save</button>}
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "dismissed")}>Dismiss</button>}
@@ -341,7 +343,7 @@ function RetractionEditor({ disabled, onRetract }: { disabled: boolean; onRetrac
 }
 
 function PullEditor({ job, busy, onSave }: {
-  job: NormalizedJob;
+  job: DiscoveryJob;
   busy: boolean;
   onSave: (pull: number | null, reason: string | null) => void;
 }) {

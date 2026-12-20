@@ -36,15 +36,17 @@ live preview and browser-based printing.
   The job store remains shared.
 - Discovery supports configured public Greenhouse and Lever boards; Ashby is
   not implemented. Verification and application recording are manual.
+- Pasted jobs can be tailored but cannot yet be recorded in application history.
 - Full lint has the pre-existing `no-explicit-any` failure in
   `tests/job-discovery.test.ts`; targeted lint passes.
 
 ## Project status
 
-**Current development milestone:** Phase 1D-4 — Selected-job tailoring
-(implemented locally; validation and commit pending).
+**Current development milestone:** Phase 2A Alpha — Pasted job descriptions
+(implemented locally; awaiting review and commit).
 
-**Next planned milestone: Phase 2A Alpha — Pasted job descriptions.**
+Phase 1D-4 selected-job tailoring is committed and has documented prior
+validation; final acceptance remains pending.
 
 ## Roadmap
 
@@ -77,7 +79,7 @@ it is not assigned to either milestone.
 </details>
 
 <details>
-<summary>Phase 1 — Evidence & Portability (original milestones complete; 1D-4 follow-up in progress)</summary>
+<summary>Phase 1 — Evidence & Portability (original milestones complete; 1D-4 follow-up awaiting acceptance)</summary>
 
 - [x] **1A Alpha** — Evidence records, provenance, verification states
   - Commits: [`41fd238`](https://github.com/tucci-net/resume-ratt/commit/41fd238),
@@ -118,7 +120,9 @@ it is not assigned to either milestone.
     ([`810e33c`](https://github.com/tucci-net/resume-ratt/commit/810e33c));
     regression coverage
     ([`d0b0dc8`](https://github.com/tucci-net/resume-ratt/commit/d0b0dc8)).
-  - [ ] **Current 1D-4 additive follow-up** — Selected-job tailoring; implemented locally, with validation and commit pending.
+  - [ ] **1D-4 additive follow-up** — Selected-job tailoring; committed in
+    [`7baaf69`](https://github.com/tucci-net/resume-ratt/commit/7baaf69), with
+    prior validation documented and final acceptance pending.
 
 See [Phase 1 acceptance criteria](./docs/phase-1-roadmap.md) for the current
 contracts, scope, and milestone validation requirements. The original Phase 1
@@ -127,7 +131,7 @@ acceptance criteria remain unchanged; 1D-4 is an additive follow-up.
 </details>
 
 ### Phase 2 — Job Ingestion
-- [ ] **2A Alpha** — Pasted job descriptions (next planned milestone)
+- [ ] **2A Alpha** — Pasted job descriptions (implemented locally; awaiting review and commit)
 - [ ] **2B Bravo** — Structured requirement extraction
 - [ ] **2C Charlie** — URL ingestion and source provenance
 - [ ] **2D Delta** — Freshness, normalization, and ingestion hardening
@@ -368,6 +372,16 @@ providers. The planned query preview is not evidence that a search has run and
 does not display job counts.
 
 ## Job Discovery (local development)
+
+Use **Paste a job description** to enter a title, optional employer and
+location, and the original text. Review it before saving. Pasted jobs receive
+a stable local ID, retain the text as entered, and can be opened in the resume
+editor for tailoring. No provider, employer, URL, or requisition is inferred;
+posting freshness remains unknown. Pasted jobs do not yet support application
+history. Descriptions are limited to 200,000 characters. Like provider
+sightings, they are stored in the local job store below. Earlier versions that
+do not understand pasted jobs cannot read a job store containing them; keep a
+backup before downgrading.
 
 The provider catalog describes provider types; `data/job-sources.yaml` is the
 separate list of employer boards to monitor. It starts empty. For example, to

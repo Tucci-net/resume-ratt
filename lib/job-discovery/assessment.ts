@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { SearchProfile } from "../search-intelligence/model";
-import type { NormalizedJob } from "./model";
+import type { DiscoveryJob } from "./model";
 import { hasPhrase, locationFit } from "./matching";
 
 const EvidenceSchema = z.object({
@@ -52,7 +52,7 @@ type Evidence = z.infer<typeof EvidenceSchema>;
 type Signal = z.infer<typeof SignalSchema>;
 type Constraint = z.infer<typeof ConstraintSchema>;
 
-function sightingEvidence(job: NormalizedJob, detail: string): Evidence {
+function sightingEvidence(job: DiscoveryJob, detail: string): Evidence {
   return { kind: "sighting", id: job.id, url: job.sourceUrl, detail };
 }
 
@@ -60,21 +60,21 @@ function profileEvidence(profile: SearchProfile, detail: string): Evidence {
   return { kind: "profile", id: profile.profileId, detail };
 }
 
-function annual(job: NormalizedJob): boolean {
+function annual(job: DiscoveryJob): boolean {
   return Boolean(job.compensation && ["year", "yearly", "annual", "annually"]
     .includes(job.compensation.interval.trim().toLowerCase()));
 }
 
-function fullTime(job: NormalizedJob): boolean {
+function fullTime(job: DiscoveryJob): boolean {
   return Boolean(job.employment_type && /^full[\s-]*time$/i.test(job.employment_type.trim()));
 }
 
-function compensationDetail(job: NormalizedJob): string {
+function compensationDetail(job: DiscoveryJob): string {
   const salary = job.compensation!;
   return `${salary.currency} ${salary.interval}; basis: ${salary.basis ?? "unknown"}; minimum: ${salary.minimum ?? "unknown"}; maximum: ${salary.maximum ?? "unknown"}; employment: ${job.employment_type ?? "unknown"}`;
 }
 
-function compensationConstraint(jobs: NormalizedJob[], profile: SearchProfile): Constraint {
+function compensationConstraint(jobs: DiscoveryJob[], profile: SearchProfile): Constraint {
   const salaryJobs = jobs.filter((job) => job.compensation);
   const evidence = salaryJobs.map((job) => sightingEvidence(job, compensationDetail(job)));
   const invalid = salaryJobs.some((job) => {
@@ -139,7 +139,7 @@ function signal(evidence: Evidence[], reason: string, unknown: string): Signal {
     : { state: "UNKNOWN", reasons: [unknown], evidence: [] };
 }
 
-export function assessOpportunity(jobs: NormalizedJob[], profile: SearchProfile): Assessment {
+export function assessOpportunity(jobs: DiscoveryJob[], profile: SearchProfile): Assessment {
   const titles = [...profile.seedTitles, ...profile.approvedTitles];
   const skills = [...profile.primarySkills, ...profile.transferableSkills];
   const titleEvidence: Evidence[] = [];

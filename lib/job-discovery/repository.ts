@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, JobVerificationEventSchema, VerificationObservationSchema, PullSchema } from "./model";
-import type { ConfiguredJobSource, EmployerAttestation, JobStatus, NormalizedJob, JobVerificationEvent, VerificationObservation } from "./model";
+import { DiscoveryJobSchema, EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, PastedJobInputSchema, PastedJobSchema, JobVerificationEventSchema, VerificationObservationSchema, PullSchema } from "./model";
+import type { ConfiguredJobSource, DiscoveryJob, EmployerAttestation, JobStatus, NormalizedJob, PastedJob, PastedJobInput, JobVerificationEvent, VerificationObservation } from "./model";
 
 const sourceStateSchema = z.object({
   sourceId: z.string(),
@@ -17,19 +17,19 @@ const sourceStateSchema = z.object({
 });
 const storeSchema = z.object({
   schemaVersion: z.literal(1),
-  jobs: z.array(NormalizedJobSchema),
+  jobs: z.array(DiscoveryJobSchema),
   sources: z.array(sourceStateSchema),
 });
 export type SourceState = z.infer<typeof sourceStateSchema>;
 
 export interface JobRepository {
   upsert(job: NormalizedJob): Promise<void>;
-  get(id: string): Promise<NormalizedJob | null>;
-  list(): Promise<NormalizedJob[]>;
+  get(id: string): Promise<DiscoveryJob | null>;
+  list(): Promise<DiscoveryJob[]>;
   setStatus(id: string, status: JobStatus): Promise<void>;
   setPull(id: string, pull: number | null, reason: string | null): Promise<void>;
-  appendVerificationEvent(jobId: string, observation: VerificationObservation, checkedUrl: string, userNotes?: string, employerAttestation?: EmployerAttestation, correctsEventId?: string): Promise<NormalizedJob>;
-  retractVerificationEvent(jobId: string, eventId: string, reason: string): Promise<NormalizedJob>;
+  appendVerificationEvent(jobId: string, observation: VerificationObservation, checkedUrl: string, userNotes?: string, employerAttestation?: EmployerAttestation, correctsEventId?: string): Promise<DiscoveryJob>;
+  retractVerificationEvent(jobId: string, eventId: string, reason: string): Promise<DiscoveryJob>;
 }
 
 export class JsonJobRepository implements JobRepository {
@@ -37,12 +37,12 @@ export class JsonJobRepository implements JobRepository {
 
   constructor(private readonly filePath: string) {}
 
-  async list(): Promise<NormalizedJob[]> {
+  async list(): Promise<DiscoveryJob[]> {
     await this.queue;
     return (await this.read()).jobs;
   }
 
-  async get(id: string): Promise<NormalizedJob | null> {
+  async get(id: string): Promise<DiscoveryJob | null> {
     return (await this.list()).find((job) => job.id === id) ?? null;
   }
 
@@ -56,8 +56,32 @@ export class JsonJobRepository implements JobRepository {
     await this.update((store) => {
       const index = store.jobs.findIndex((item) => item.id === valid.id);
       if (index < 0) store.jobs.push(valid);
-      else store.jobs[index] = valid;
+      else {
+        if (store.jobs[index]!.sourceKind === "pasted") throw new Error("Job ID already belongs to a pasted job.");
+        store.jobs[index] = valid;
+      }
     });
+  }
+
+  async createPasted(input: PastedJobInput): Promise<PastedJob> {
+    const data = PastedJobInputSchema.parse(input);
+    const now = new Date().toISOString();
+    const job = PastedJobSchema.parse({
+      sourceKind: "pasted",
+      id: `pasted:${randomUUID()}`,
+      title: data.title,
+      ...(data.companyName ? { companyName: data.companyName } : {}),
+      ...(data.location ? { location: data.location } : {}),
+      description: data.description,
+      discoveredAt: now,
+      lastSeenAt: now,
+      status: "new",
+    });
+    await this.update((store) => {
+      if (store.jobs.some((existing) => existing.id === job.id)) throw new Error("Job ID already exists.");
+      store.jobs.push(job);
+    });
+    return job;
   }
 
   async setStatus(id: string, status: JobStatus): Promise<void> {
@@ -88,7 +112,7 @@ export class JsonJobRepository implements JobRepository {
     userNotes?: string,
     employerAttestation?: EmployerAttestation,
     correctsEventId?: string,
-  ): Promise<NormalizedJob> {
+  ): Promise<DiscoveryJob> {
     VerificationObservationSchema.parse(observation);
     if (employerAttestation) EmployerAttestationSchema.parse(employerAttestation);
     const urlValidated = z.string().url().refine(
@@ -99,7 +123,7 @@ export class JsonJobRepository implements JobRepository {
       "URL must use HTTP or HTTPS.",
     ).parse(checkedUrl);
 
-    let resultJob: NormalizedJob | undefined;
+    let resultJob: DiscoveryJob | undefined;
     await this.update((store) => {
       const job = store.jobs.find((item) => item.id === jobId);
       if (!job) throw new Error(`Job "${jobId}" not found.`);
@@ -132,9 +156,9 @@ export class JsonJobRepository implements JobRepository {
     return resultJob!;
   }
 
-  async retractVerificationEvent(jobId: string, eventId: string, reason: string): Promise<NormalizedJob> {
+  async retractVerificationEvent(jobId: string, eventId: string, reason: string): Promise<DiscoveryJob> {
     const validReason = z.string().trim().min(1).max(2000).parse(reason);
-    let resultJob: NormalizedJob | undefined;
+    let resultJob: DiscoveryJob | undefined;
     await this.update((store) => {
       const job = store.jobs.find((item) => item.id === jobId);
       if (!job) throw new Error(`Job "${jobId}" not found.`);
@@ -171,6 +195,10 @@ export class JsonJobRepository implements JobRepository {
       for (const job of jobs) {
         const index = store.jobs.findIndex((item) => item.id === job.id);
         const existing = store.jobs[index];
+        if (existing && (existing.sourceKind === "pasted" || existing.sourceId !== source.id ||
+            existing.providerId !== source.providerId || existing.sourceJobId !== job.sourceJobId)) {
+          throw new Error("Source refresh conflicts with an existing job identity.");
+        }
         const providerJob = { ...job };
         delete providerJob.pull;
         delete providerJob.pull_reason;
@@ -318,7 +346,7 @@ function assertSameBoard(states: SourceState[], source: ConfiguredJobSource): vo
   }
 }
 
-function assertActiveObservation(job: NormalizedJob, eventId: string): JobVerificationEvent {
+function assertActiveObservation(job: DiscoveryJob, eventId: string): JobVerificationEvent {
   const history = job.verificationHistory ?? [];
   const event = history.find((item) => item.id === eventId);
   if (!event || event.kind === "retraction" || history.some((item) => item.referencesEventId === eventId)) {

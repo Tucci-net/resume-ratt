@@ -1,5 +1,5 @@
 import { hasPhrase } from "../job-discovery/matching";
-import type { NormalizedJob } from "../job-discovery/model";
+import type { DiscoveryJob } from "../job-discovery/model";
 import type { CareerLibraryItem } from "../resume/model";
 
 export type EvidenceOverlap = {
@@ -9,7 +9,7 @@ export type EvidenceOverlap = {
 };
 
 export function findEvidenceOverlap(
-  job: NormalizedJob,
+  job: DiscoveryJob,
   item: CareerLibraryItem,
 ): EvidenceOverlap[] {
   const overlaps: EvidenceOverlap[] = [];
