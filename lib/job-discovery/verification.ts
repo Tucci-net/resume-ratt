@@ -104,6 +104,7 @@ export function deriveEmployerVerification(job: DiscoveryJob, now: Date = new Da
 export const JobFreshnessSchema = z.object({
   source: z.enum(["RECENT", "STALE", "FUTURE", "MISSING", "UNKNOWN"]),
   review: z.enum(["CURRENT_MANUAL", "RECENT_SOURCE", "RECHECK", "CONFLICT"]),
+  closingPassed: z.literal(true).optional(),
 });
 export type JobFreshness = z.infer<typeof JobFreshnessSchema>;
 
@@ -113,10 +114,18 @@ export function assessJobFreshness(job: DiscoveryJob, now: Date = new Date()): J
     : job.status === "possibly-closed" ? "MISSING"
     : sourceAge < 0 ? "FUTURE"
     : sourceAge >= freshnessMs ? "STALE" : "RECENT";
-  const manual = deriveVerificationDisplayState(job, now).displayState;
+  const manualState = deriveVerificationDisplayState(job, now);
+  const manual = manualState.displayState;
+  const closingTime = job.closingDate ? Date.parse(job.closingDate) : Number.NaN;
+  const closingPassed = !Number.isNaN(closingTime) && closingTime < now.getTime();
+  // A source closing date is a recheck signal, not closure evidence; deadlines are often extended.
+  // Only an open check recorded after the deadline keeps the posting current.
+  const activeChecks = activeVerificationEvents(job);
+  const latestCheck = activeChecks[activeChecks.length - 1];
+  const checkedAfterClosing = Boolean(latestCheck && Date.parse(latestCheck.recordedAt) > closingTime);
   const review = source === "MISSING" || manual === "MANUALLY_VERIFIED_CLOSED" || deriveEmployerVerification(job, now) === "CONFLICT" ? "CONFLICT"
-    : manual === "MANUALLY_VERIFIED_OPEN" ? "CURRENT_MANUAL"
-    : manual !== "NOT_VERIFIED" || source !== "RECENT" ? "RECHECK"
+    : manual === "MANUALLY_VERIFIED_OPEN" && (!closingPassed || checkedAfterClosing) ? "CURRENT_MANUAL"
+    : manual !== "NOT_VERIFIED" || source !== "RECENT" || closingPassed ? "RECHECK"
     : "RECENT_SOURCE";
-  return { source, review };
+  return closingPassed ? { source, review, closingPassed } : { source, review };
 }

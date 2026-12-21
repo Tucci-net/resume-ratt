@@ -6,6 +6,12 @@ import { DiscoveryJobSchema, EmployerAttestationSchema, JobStatusSchema, Normali
 import type { ConfiguredJobSource, DiscoveryJob, EmployerAttestation, JobStatus, NormalizedJob, PastedJob, PastedJobInput, JobVerificationEvent, UrlImportedJob, VerificationObservation } from "./model";
 import { UrlImportError } from "./url-import";
 
+const rejectedSourceRecordSchema = z.object({
+  sourceJobId: z.string().min(1),
+  reason: z.string().min(1),
+});
+export type RejectedSourceRecord = z.infer<typeof rejectedSourceRecordSchema>;
+
 const sourceStateSchema = z.object({
   sourceId: z.string(),
   providerId: z.string(),
@@ -15,6 +21,7 @@ const sourceStateSchema = z.object({
   lastSuccessfulAt: z.string().datetime({ offset: true }).optional(),
   lastAttemptAt: z.string().datetime({ offset: true }),
   error: z.string().optional(),
+  rejectedRecords: z.array(rejectedSourceRecordSchema).optional(),
 });
 const storeSchema = z.object({
   schemaVersion: z.literal(1),
@@ -195,8 +202,12 @@ export class JsonJobRepository implements JobRepository {
     source: ConfiguredJobSource,
     incoming: NormalizedJob[],
     timestamp: string,
+    rejectedRecords: RejectedSourceRecord[] = [],
   ): Promise<void> {
     const jobs = z.array(NormalizedJobSchema).parse(incoming);
+    const rejected = z.array(rejectedSourceRecordSchema).parse(rejectedRecords);
+    // A rejected record was present on the board, so its stored job must not be treated as missing.
+    const rejectedIds = new Set(rejected.map((record) => record.sourceJobId));
     const ids = new Set<string>();
     for (const job of jobs) {
       if (job.sourceId !== source.id || job.providerId !== source.providerId ||
@@ -271,7 +282,8 @@ export class JsonJobRepository implements JobRepository {
         }
       }
       for (const job of store.jobs) {
-        if (source.providerId !== "usajobs" && job.sourceId === source.id && !ids.has(job.id)) {
+        if (source.providerId !== "usajobs" && job.sourceId === source.id && !ids.has(job.id) &&
+            !(job.sourceJobId && rejectedIds.has(job.sourceJobId))) {
           job.appearanceCoverageGaps = job.appearanceCoverageGaps?.map((gap) =>
             gap.recoveredAt ? gap : { ...gap, recoveredAt: timestamp },
           );
@@ -291,6 +303,7 @@ export class JsonJobRepository implements JobRepository {
         requisitionNamespace: source.requisitionNamespace,
         lastAttemptAt: timestamp,
         lastSuccessfulAt: timestamp,
+        rejectedRecords: rejected.length ? rejected : undefined,
       });
     });
   }
@@ -315,6 +328,7 @@ export class JsonJobRepository implements JobRepository {
         lastAttemptAt: timestamp,
         lastSuccessfulAt: existing?.lastSuccessfulAt,
         error,
+        rejectedRecords: existing?.rejectedRecords,
       });
     });
   }

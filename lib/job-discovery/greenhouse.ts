@@ -18,12 +18,14 @@ const greenhouseJobSchema = z.object({
   updated_at: z.string().datetime({ offset: true }).nullable().optional(),
 });
 const responseSchema = z.object({
-  jobs: z.array(greenhouseJobSchema),
+  // Only identity is validated here; each record is fully validated in normalizeJob so one
+  // malformed posting cannot fail the whole board.
+  jobs: z.array(z.object({ id: z.number().int().positive() }).passthrough()),
   meta: z.object({ total: z.number().int().nonnegative() }),
 });
-type GreenhouseJob = z.infer<typeof greenhouseJobSchema>;
+type GreenhouseRawJob = z.infer<typeof responseSchema>["jobs"][number];
 
-export class GreenhouseAdapter implements JobSourceAdapter<GreenhouseJob> {
+export class GreenhouseAdapter implements JobSourceAdapter<GreenhouseRawJob> {
   readonly providerId = "greenhouse";
 
   constructor(
@@ -31,7 +33,11 @@ export class GreenhouseAdapter implements JobSourceAdapter<GreenhouseJob> {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async fetchJobs(source: ConfiguredJobSource): Promise<GreenhouseJob[]> {
+  rawJobId(raw: GreenhouseRawJob): string {
+    return String(raw.id);
+  }
+
+  async fetchJobs(source: ConfiguredJobSource): Promise<GreenhouseRawJob[]> {
     const valid = ConfiguredJobSourceSchema.parse(source);
     if (valid.providerId !== this.providerId) {
       throw new Error("Greenhouse adapter received an incompatible source.");
@@ -59,7 +65,7 @@ export class GreenhouseAdapter implements JobSourceAdapter<GreenhouseJob> {
     return result.jobs;
   }
 
-  normalizeJob(raw: GreenhouseJob, source: ConfiguredJobSource): NormalizedJob {
+  normalizeJob(raw: GreenhouseRawJob, source: ConfiguredJobSource): NormalizedJob {
     const validSource = ConfiguredJobSourceSchema.parse(source);
     if (validSource.providerId !== this.providerId) {
       throw new Error("Greenhouse adapter received an incompatible source.");
@@ -71,7 +77,7 @@ export class GreenhouseAdapter implements JobSourceAdapter<GreenhouseJob> {
       companyName: validSource.companyName,
       employerId: validSource.employerId,
       title: job.title,
-      location: job.location?.name || undefined,
+      location: job.location?.name?.trim() || undefined,
       description: job.content ? jobDescriptionText(job.content) || undefined : undefined,
       providerId: this.providerId,
       sourceId: validSource.id,

@@ -28,9 +28,12 @@ const leverJobSchema = z.object({
   }).nullable().optional(),
 });
 type LeverJob = z.infer<typeof leverJobSchema>;
+// Only identity is validated while paging; normalizeJob validates each full record.
+const leverRawJobSchema = z.object({ id: z.string().trim().min(1) }).passthrough();
+type LeverRawJob = z.infer<typeof leverRawJobSchema>;
 const pageSize = 100;
 
-export class LeverAdapter implements JobSourceAdapter<LeverJob> {
+export class LeverAdapter implements JobSourceAdapter<LeverRawJob> {
   readonly providerId = "lever";
 
   constructor(
@@ -38,12 +41,16 @@ export class LeverAdapter implements JobSourceAdapter<LeverJob> {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async fetchJobs(source: ConfiguredJobSource): Promise<LeverJob[]> {
+  rawJobId(raw: LeverRawJob): string {
+    return raw.id;
+  }
+
+  async fetchJobs(source: ConfiguredJobSource): Promise<LeverRawJob[]> {
     const valid = ConfiguredJobSourceSchema.parse(source);
     if (valid.providerId !== this.providerId) {
       throw new Error("Lever adapter received an incompatible source.");
     }
-    const jobs: LeverJob[] = [];
+    const jobs: LeverRawJob[] = [];
     const ids = new Set<string>();
     for (let page = 0; page < 100; page++) {
       const url = new URL(
@@ -61,7 +68,7 @@ export class LeverAdapter implements JobSourceAdapter<LeverJob> {
       if (!response.ok) {
         throw new Error(`Lever request failed: HTTP ${response.status}.`);
       }
-      const items = z.array(leverJobSchema).max(pageSize).parse(await response.json());
+      const items = z.array(leverRawJobSchema).max(pageSize).parse(await response.json());
       for (const item of items) {
         if (ids.has(item.id)) {
           throw new Error("Lever returned duplicate jobs across pages.");
@@ -74,7 +81,7 @@ export class LeverAdapter implements JobSourceAdapter<LeverJob> {
     throw new Error("Lever pagination exceeded the safety limit.");
   }
 
-  normalizeJob(raw: LeverJob, source: ConfiguredJobSource): NormalizedJob {
+  normalizeJob(raw: LeverRawJob | LeverJob, source: ConfiguredJobSource): NormalizedJob {
     const valid = ConfiguredJobSourceSchema.parse(source);
     if (valid.providerId !== this.providerId) {
       throw new Error("Lever adapter received an incompatible source.");
@@ -87,12 +94,14 @@ export class LeverAdapter implements JobSourceAdapter<LeverJob> {
       job.additionalPlain,
     ].filter(Boolean).join("\n");
     const salary = job.salaryRange;
+    const currency = salary?.currency?.trim().toUpperCase();
+    const interval = salary?.interval?.trim();
     return NormalizedJobSchema.parse({
       id: `${valid.id}:${job.id}`,
       companyName: valid.companyName,
       employerId: valid.employerId,
       title: job.text,
-      location: job.categories?.location || undefined,
+      location: job.categories?.location?.trim() || undefined,
       employment_type: job.categories?.commitment?.trim() || undefined,
       description: description || undefined,
       providerId: this.providerId,
@@ -103,13 +112,13 @@ export class LeverAdapter implements JobSourceAdapter<LeverJob> {
       firstPublishedAt: job.createdAt === undefined
         ? undefined
         : new Date(job.createdAt).toISOString(),
-      compensation: salary?.currency && salary.interval &&
-        (salary.min != null || salary.max != null)
+      compensation: currency && interval &&
+        (salary?.min != null || salary?.max != null)
         ? {
-            currency: salary.currency,
-            interval: salary.interval,
-            minimum: salary.min ?? undefined,
-            maximum: salary.max ?? undefined,
+            currency,
+            interval,
+            minimum: salary?.min ?? undefined,
+            maximum: salary?.max ?? undefined,
           }
         : undefined,
       discoveredAt: timestamp,
