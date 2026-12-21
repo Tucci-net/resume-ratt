@@ -17,7 +17,9 @@ export function VerificationStatus({ job, freshness, manual, employer }: Verific
     STALE: "Board sighting is stale; refresh or recheck",
     FUTURE: "Board sighting is dated in the future; check the clock",
     MISSING: "Missing from latest complete board refresh; possibly closed",
-    UNKNOWN: "Pasted description; source freshness unknown",
+    UNKNOWN: job.sourceKind === "url"
+      ? "Imported from URL; point-in-time snapshot, not refreshed"
+      : "Pasted description; source freshness unknown",
   };
   const manualLabels = {
     MANUALLY_VERIFIED_OPEN: "Manual check found an active application path",
@@ -41,7 +43,7 @@ export function VerificationStatus({ job, freshness, manual, employer }: Verific
     <div className="mt-3 rounded-md bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-800">
       <p className="font-medium">Posting evidence</p>
       <p>{sourceLabels[freshness.source]}</p>
-      <p className="text-xs opacity-75">{job.sourceKind === "pasted" ? "Added" : "Last seen"}: {job.lastSeenAt}</p>
+      <p className="text-xs opacity-75">{job.sourceKind === "pasted" ? "Added" : job.sourceKind === "url" ? "Retrieved" : "Last seen"}: {job.lastSeenAt}</p>
       <p>{manualLabels[manual]}{latest ? ` · ${latest.recordedAt}` : ""}</p>
       <p>{employerLabels[employer]}</p>
       {freshness.review === "CONFLICT" && <p className="font-medium">Closure evidence needs review before applying.</p>}

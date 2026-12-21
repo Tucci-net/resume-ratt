@@ -57,7 +57,7 @@ export async function POST(request: Request) {
       const job = await discoveryRuntime.repository.get(parsed.data.jobId);
       if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
       let boardId: string | undefined;
-      if (job.sourceKind !== "pasted") {
+      if (!job.sourceKind || job.sourceKind === "provider") {
         const [states, sources] = await Promise.all([discoveryRuntime.repository.sourceStates(), loadConfiguredSources()]);
         boardId = states.find((source) => source.sourceId === job.sourceId && source.providerId === job.providerId)?.boardId ??
           sources.find((source) => source.id === job.sourceId && source.providerId === job.providerId)?.boardId;

@@ -95,9 +95,11 @@ export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotErr
       <p>{job.companyName ?? "Employer not provided"}{job.location ? ` · ${job.location}` : ""}</p>
       {job.sourceKind === "pasted"
         ? <p className="mt-1">Pasted job · ID: <code>{job.id}</code></p>
-        : <p className="mt-1">Source: {job.sourceId} · Posting: {job.sourceJobId}</p>}
-      {job.sourceKind === "pasted" && <details className="mt-2">
-        <summary>Original job description</summary>
+        : job.sourceKind === "url"
+          ? <p className="mt-1 break-all">Imported from Greenhouse URL · ID: <code>{job.id}</code> · Retrieved: {job.urlImport.retrievedAt}</p>
+          : <p className="mt-1">Source: {job.sourceId} · Posting: {job.sourceJobId}</p>}
+      {(job.sourceKind === "pasted" || job.sourceKind === "url") && <details className="mt-2">
+        <summary>{job.sourceKind === "url" ? "Reviewed job description" : "Original job description"}</summary>
         <p className="mt-2 whitespace-pre-wrap break-words">{job.description}</p>
       </details>}
     </section>
@@ -165,9 +167,18 @@ export function ApplicationHistory({ applications, snapshots, snapshotError, onM
       <p>Application: {application.id} · Status: {state.status}</p>
       {application.opening.sourceKind === "pasted"
         ? <p>Source: Pasted by you · Job ID: {application.opening.jobId}</p>
-        : <p className="break-all">Source: {application.opening.sourceId} · Posting: {application.opening.sourceJobId}{application.opening.requisitionId ? ` · Requisition: ${application.opening.requisitionId}` : ""}</p>}
+        : application.opening.sourceKind === "url"
+          ? <p className="break-all">Source: Imported from Greenhouse URL · Job ID: {application.opening.jobId}</p>
+          : <p className="break-all">Source: {application.opening.sourceId} · Posting: {application.opening.sourceJobId}{application.opening.requisitionId ? ` · Requisition: ${application.opening.requisitionId}` : ""}</p>}
       {application.opening.sourceUrl && <p className="break-all"><a className="underline" href={application.opening.sourceUrl} target="_blank" rel="noopener noreferrer">{application.opening.sourceUrl}</a></p>}
-      {application.opening.sourceKind === "pasted" && <details className="mt-2"><summary>Application-time job description</summary><p className="mt-2 whitespace-pre-wrap break-words">{application.opening.description}</p></details>}
+      {application.opening.userProvidedUrl && <p className="break-all">Posting URL you entered (unverified): {application.opening.userProvidedUrl.url}</p>}
+      {application.opening.urlImport && <details className="mt-2"><summary>Import provenance (retrieved {application.opening.urlImport.retrievedAt})</summary>
+        <p className="break-all">Submitted URL: {application.opening.urlImport.submittedUrl}</p>
+        <p className="break-all">Retrieved from: {application.opening.urlImport.retrievalUrl}</p>
+        <p className="break-all">Reported posting URL: <a className="underline" href={application.opening.urlImport.reportedPostingUrl} target="_blank" rel="noopener noreferrer">{application.opening.urlImport.reportedPostingUrl}</a></p>
+        <p>Greenhouse board: {application.opening.urlImport.boardToken} · Posting ID: {application.opening.urlImport.postingId}</p>
+      </details>}
+      {(application.opening.sourceKind === "pasted" || application.opening.sourceKind === "url") && <details className="mt-2"><summary>Application-time job description</summary><p className="mt-2 whitespace-pre-wrap break-words">{application.opening.description}</p></details>}
       {snapshot && <p>Résumé snapshot: {snapshot.label} ({snapshot.id}) · {snapshotError ? "resolution unavailable" : snapshots.some((item) => item.id === snapshot.id) ? "available in this browser" : "unresolved in this browser"}</p>}
       {application.applicationContext ? <ApplicationContextSummary context={application.applicationContext} /> : <p>Application-time classification and assessment not captured.</p>}
       <details className="mt-2"><summary>Event history ({application.events.length})</summary>

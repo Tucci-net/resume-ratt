@@ -31,6 +31,18 @@ export class JsonApplicationRepository {
       lastSeenAt: job.lastSeenAt,
       ...(job.companyName ? { employerName: job.companyName } : {}),
       ...(job.location ? { location: job.location } : {}),
+      ...(job.userProvidedUrl ? { userProvidedUrl: job.userProvidedUrl } : {}),
+    } : job.sourceKind === "url" ? {
+      sourceKind: "url" as const,
+      title: job.title,
+      jobId: job.id,
+      description: job.description,
+      discoveredAt: job.discoveredAt,
+      lastSeenAt: job.lastSeenAt,
+      ...(job.companyName ? { employerName: job.companyName } : {}),
+      ...(job.location ? { location: job.location } : {}),
+      ...(job.firstPublishedAt ? { firstPublishedAt: job.firstPublishedAt } : {}),
+      urlImport: job.urlImport,
     } : {
       sourceKind: "provider" as const,
       employerId: job.employerId, employerName: job.companyName, title: job.title, location: job.location,

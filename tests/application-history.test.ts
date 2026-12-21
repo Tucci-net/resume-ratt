@@ -6,6 +6,7 @@ import { JsonApplicationRepository } from "../lib/application-history/repository
 import { ApplicationSchema, OpeningSnapshotSchema, activeEvents, applicationState, linkedResumeSnapshot } from "../lib/application-history/model";
 import { reviewApplications } from "../lib/application-history/matching";
 import { JsonJobRepository } from "../lib/job-discovery/repository";
+import { buildUrlImportedJob, retrieveGreenhousePosting } from "../lib/job-discovery/url-import";
 import { getApplicationProfileId } from "../lib/application-history/profile";
 import type { ConfiguredJobSource, NormalizedJob } from "../lib/job-discovery/model";
 
@@ -118,6 +119,40 @@ describe("application history", () => {
       applicationIds: [first.id, second.id],
     });
     expect(reviewApplications([job], [first], boards).relation).toBe("INSUFFICIENT_EVIDENCE");
+  });
+
+  it("records URL-import attempts with immutable provenance and exact-ID matching only", async () => {
+    const { directory, applications, jobs } = await setup();
+    const preview = await retrieveGreenhousePosting(
+      "https://boards.greenhouse.io/synthetic/jobs/77",
+      async () => new Response(JSON.stringify({ id: 77, title: "Engineer", company_name: "Synthetic Org", absolute_url: "https://example.com/jobs/1?ref=x", content: "Text" }), { status: 200 }),
+      () => new Date("2026-02-01T00:00:00Z"),
+    );
+    const imported = await jobs.createUrlImported(buildUrlImportedJob(preview, { title: "Engineer", companyName: "Synthetic Org", description: "Reviewed text" }));
+    const app = await applications.create("user-a", imported, undefined, "STARTED");
+    expect(app.opening).toMatchObject({
+      sourceKind: "url", jobId: imported.id, employerName: "Synthetic Org", description: "Reviewed text", urlImport: imported.urlImport,
+    });
+    for (const field of ["providerId", "sourceId", "sourceJobId", "sourceUrl", "applyUrl", "requisitionId", "employerId", "boardId"]) {
+      expect(app.opening).not.toHaveProperty(field);
+    }
+    const jobsFile = path.join(directory, "jobs.json");
+    const store = JSON.parse(await readFile(jobsFile, "utf8")) as { jobs: Array<{ id: string; description?: string }> };
+    store.jobs.find((item) => item.id === imported.id)!.description = "Changed later";
+    await writeFile(jobsFile, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+    const [reopened] = await new JsonApplicationRepository(path.join(directory, "applications")).list("user-a");
+    expect(reopened?.opening.description).toBe("Reviewed text");
+    expect(reopened?.opening.urlImport).toEqual(imported.urlImport);
+    expect(reviewApplications([imported], [app], boards)).toMatchObject({ relation: "EXACT", applicationIds: [app.id] });
+    // The reported posting URL equals the provider job's URL, but imports never match provider sightings by URL.
+    expect(reviewApplications([job], [app], boards).relation).toBe("INSUFFICIENT_EVIDENCE");
+    expect(OpeningSnapshotSchema.safeParse({ ...app.opening, urlImport: undefined }).success).toBe(false);
+    expect(OpeningSnapshotSchema.safeParse({ ...app.opening, providerId: "greenhouse" }).success).toBe(false);
+    const pasted = await jobs.createPasted({ title: "Engineer", description: "Text", userProvidedUrl: "https://example.com/jobs/1" });
+    const pastedApp = await applications.create("user-a", pasted, undefined, "STARTED");
+    expect(pastedApp.opening.userProvidedUrl).toEqual({ url: "https://example.com/jobs/1", verification: "UNVERIFIED" });
+    expect(OpeningSnapshotSchema.safeParse({ ...pastedApp.opening, urlImport: imported.urlImport }).success).toBe(false);
+    expect(OpeningSnapshotSchema.safeParse({ ...job, jobId: job.id, employerName: job.companyName, boardId: "example", urlImport: imported.urlImport }).success).toBe(false);
   });
 
   it("rejects malformed or provider-incomplete opening snapshots", async () => {

@@ -602,7 +602,7 @@ export function ResumeBuilder() {
             ) : selectedJob ? (
               <>
                 <h2 className="mt-2 text-lg font-semibold">{selectedJob.companyName ?? "Employer not provided"} · {selectedJob.title}</h2>
-                <p className="mt-1">Source: {selectedJob.sourceKind === "pasted" ? "Pasted by you" : `${selectedJob.sourceId} (${selectedJob.providerId})`}</p>
+                <p className="mt-1">Source: {selectedJob.sourceKind === "pasted" ? "Pasted by you" : selectedJob.sourceKind === "url" ? `Imported from Greenhouse URL (retrieved ${selectedJob.urlImport.retrievedAt})` : `${selectedJob.sourceId} (${selectedJob.providerId})`}</p>
                 <p className="mt-1 break-all">Job ID: <code>{selectedJob.id}</code></p>
                 <div className="mt-3 whitespace-pre-wrap border-t border-blue-200 pt-3 dark:border-blue-900">
                   <p className="font-medium">Available job description</p>

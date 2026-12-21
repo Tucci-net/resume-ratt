@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AssessmentSchema } from "../job-discovery/assessment";
-import { ConfiguredJobSourceSchema, RequisitionEvidenceSchema } from "../job-discovery/model";
+import { ConfiguredJobSourceSchema, RequisitionEvidenceSchema, UrlImportSchema, UserProvidedUrlSchema } from "../job-discovery/model";
 
 const date = z.string().datetime({ offset: true });
 export const ApplicationStatusSchema = z.enum([
@@ -25,7 +25,7 @@ export const ApplicationEventSchema = z.discriminatedUnion("type", [
   z.object({ id: z.string().uuid(), type: z.literal("RESUME_SNAPSHOT_LINKED"), recordedAt: date, snapshot: ResumeSnapshotLinkSchema }),
 ]);
 const openingSnapshotFields = z.object({
-  sourceKind: z.enum(["provider", "pasted"]).optional(),
+  sourceKind: z.enum(["provider", "pasted", "url"]).optional(),
   employerId: z.string().optional(),
   employerName: z.string().trim().min(1).optional(),
   title: z.string().min(1),
@@ -50,20 +50,32 @@ const openingSnapshotFields = z.object({
   missingSince: date.optional(),
   reappearanceHistory: z.array(z.object({ missingAt: date.optional(), reappearedAt: date })).optional(),
   appearanceCoverageGaps: z.array(z.object({ startedAt: date, recoveredAt: date.optional() })).optional(),
+  urlImport: UrlImportSchema.optional(),
+  userProvidedUrl: UserProvidedUrlSchema.optional(),
 }).superRefine((opening, context) => {
-  if (opening.sourceKind === "pasted") {
+  if (opening.sourceKind === "pasted" || opening.sourceKind === "url") {
+    const label = opening.sourceKind === "pasted" ? "Pasted" : "URL-imported";
     if (!opening.description?.trim()) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["description"], message: "Pasted application snapshots require the original description." });
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["description"], message: `${label} application snapshots require the application-time description.` });
+    }
+    if (opening.sourceKind === "url" && !opening.urlImport) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["urlImport"], message: "URL-imported openings require retrieval provenance." });
     }
     for (const field of [
       "employerId", "providerId", "sourceId", "boardId", "sourceJobId", "sourceUrl", "applyUrl",
       "urlHistory", "requisitionId", "legacyRequisitionIds", "requisitionEvidence", "requisitionEvidenceHistory",
+      opening.sourceKind === "pasted" ? "urlImport" : "userProvidedUrl",
     ] as const) {
       if (opening[field] !== undefined) {
-        context.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: "Pasted openings cannot contain provider identity." });
+        context.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: `${label} openings cannot contain provider identity.` });
       }
     }
     return;
+  }
+  for (const field of ["urlImport", "userProvidedUrl"] as const) {
+    if (opening[field] !== undefined) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: "Provider-backed openings cannot contain local import fields." });
+    }
   }
   const requiredProviderFields = [
     "employerName", "providerId", "sourceId", "sourceJobId", "sourceUrl", "applyUrl",

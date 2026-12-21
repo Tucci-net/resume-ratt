@@ -53,3 +53,14 @@ converted to restrictive keywords. Discovery does not discard returned records
 for missing location or weak keyword overlap. Existing inbox tabs and review
 rules still determine what is shown. USAJOBS sightings keep their original
 identity scheme and retain the effective search and official payload.
+
+## Manual intake
+
+Pasted jobs and Greenhouse URL imports are local records, not provider
+sightings. The **Source or provider** filter offers **Pasted jobs** and
+**Imported from URL**; provider and source filters exclude both. URL imports
+show their submitted, retrieval, and reported posting URLs, retrieval time,
+field origins, and any reported pay ranges under **Import provenance**. Their
+freshness is labeled as a point-in-time snapshot. Neither kind is grouped with
+provider sightings, and source refreshes never update or close them. See the
+README for the URL-import contract.
