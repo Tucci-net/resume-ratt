@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { DiscoveryJobSchema, EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, PastedJobInputSchema, PastedJobSchema, JobVerificationEventSchema, VerificationObservationSchema, PullSchema } from "./model";
-import type { ConfiguredJobSource, DiscoveryJob, EmployerAttestation, JobStatus, NormalizedJob, PastedJob, PastedJobInput, JobVerificationEvent, VerificationObservation } from "./model";
+import { DiscoveryJobSchema, EmployerAttestationSchema, JobStatusSchema, NormalizedJobSchema, PastedJobInputSchema, PastedJobSchema, JobVerificationEventSchema, VerificationObservationSchema, PullSchema, UrlImportedJobSchema } from "./model";
+import type { ConfiguredJobSource, DiscoveryJob, EmployerAttestation, JobStatus, NormalizedJob, PastedJob, PastedJobInput, JobVerificationEvent, UrlImportedJob, VerificationObservation } from "./model";
+import { UrlImportError } from "./url-import";
 
 const sourceStateSchema = z.object({
   sourceId: z.string(),
@@ -57,10 +58,25 @@ export class JsonJobRepository implements JobRepository {
       const index = store.jobs.findIndex((item) => item.id === valid.id);
       if (index < 0) store.jobs.push(valid);
       else {
-        if (store.jobs[index]!.sourceKind === "pasted") throw new Error("Job ID already belongs to a pasted job.");
+        if (store.jobs[index]!.sourceKind === "pasted" || store.jobs[index]!.sourceKind === "url") {
+          throw new Error("Job ID already belongs to a pasted or imported job.");
+        }
         store.jobs[index] = valid;
       }
     });
+  }
+
+  async createUrlImported(job: UrlImportedJob): Promise<UrlImportedJob> {
+    const valid = UrlImportedJobSchema.parse(job);
+    await this.update((store) => {
+      if (store.jobs.some((existing) => existing.id === valid.id)) throw new Error("Job ID already exists.");
+      const repeat = store.jobs.find((existing) => existing.sourceKind === "url" &&
+        existing.urlImport.boardToken.toLowerCase() === valid.urlImport.boardToken.toLowerCase() &&
+        existing.urlImport.postingId === valid.urlImport.postingId);
+      if (repeat) throw new UrlImportError("DUPLICATE_IMPORT", "This posting was already imported.", repeat.id);
+      store.jobs.push(valid);
+    });
+    return valid;
   }
 
   async createPasted(input: PastedJobInput): Promise<PastedJob> {
@@ -73,6 +89,7 @@ export class JsonJobRepository implements JobRepository {
       ...(data.companyName ? { companyName: data.companyName } : {}),
       ...(data.location ? { location: data.location } : {}),
       description: data.description,
+      ...(data.userProvidedUrl ? { userProvidedUrl: { url: data.userProvidedUrl, verification: "UNVERIFIED" } } : {}),
       discoveredAt: now,
       lastSeenAt: now,
       status: "new",
@@ -195,7 +212,7 @@ export class JsonJobRepository implements JobRepository {
       for (const job of jobs) {
         const index = store.jobs.findIndex((item) => item.id === job.id);
         const existing = store.jobs[index];
-        if (existing && (existing.sourceKind === "pasted" || existing.sourceId !== source.id ||
+        if (existing && (existing.sourceKind === "pasted" || existing.sourceKind === "url" || existing.sourceId !== source.id ||
             existing.providerId !== source.providerId || existing.sourceJobId !== job.sourceJobId)) {
           throw new Error("Source refresh conflicts with an existing job identity.");
         }

@@ -14,6 +14,7 @@ export function PastedJobForm({ onSaved }: { onSaved: () => void }) {
   const [companyName, setCompanyName] = useState("");
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
+  const [userProvidedUrl, setUserProvidedUrl] = useState("");
   const [review, setReview] = useState<PastedJobInput | null>(null);
   const [savedId, setSavedId] = useState("");
   const [error, setError] = useState("");
@@ -58,12 +59,14 @@ export function PastedJobForm({ onSaved }: { onSaved: () => void }) {
         setCompanyName("");
         setLocation("");
         setDescription("");
+        setUserProvidedUrl("");
       }}>Paste another job</button>
     </div> : review ? <section aria-label="Review pasted job" className="mt-4 space-y-3 text-sm">
       <h2 className="font-semibold">Review before saving</h2>
       <p>Title: {review.title}</p>
       <p>Employer: {review.companyName || "Not provided"}</p>
       <p>Location: {review.location || "Not provided"}</p>
+      <p className="break-all">Posting URL: {review.userProvidedUrl || "Not provided"}{review.userProvidedUrl ? " (unverified; not fetched)" : ""}</p>
       <p className="font-medium">Original job description</p>
       <p className="whitespace-pre-wrap break-words rounded border border-neutral-200 p-3 dark:border-neutral-700">{review.description}</p>
       <div className="flex flex-wrap gap-2">
@@ -72,9 +75,11 @@ export function PastedJobForm({ onSaved }: { onSaved: () => void }) {
       </div>
     </section> : <form className="mt-4 space-y-3 text-sm" onSubmit={(event) => {
       event.preventDefault();
-      const parsed = PastedJobInputSchema.safeParse({ title, companyName, location, description });
+      const parsed = PastedJobInputSchema.safeParse({ title, companyName, location, description, userProvidedUrl });
       if (!parsed.success) {
-        setError("Enter a job title and a non-empty job description.");
+        setError(parsed.error.issues.some((issue) => issue.path[0] === "userProvidedUrl")
+          ? "Enter a complete http(s) posting URL, or leave it blank."
+          : "Enter a job title and a non-empty job description.");
         return;
       }
       setError("");
@@ -84,6 +89,7 @@ export function PastedJobForm({ onSaved }: { onSaved: () => void }) {
       <label className="block">Employer (optional)<input className={field} maxLength={500} value={companyName} onChange={(event) => setCompanyName(event.target.value)} /></label>
       <label className="block">Location (optional)<input className={field} maxLength={500} value={location} onChange={(event) => setLocation(event.target.value)} /></label>
       <label className="block">Job description (required)<textarea className={field} required maxLength={200000} rows={10} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
+      <label className="block">Posting URL (optional, unverified; not fetched)<input className={field} type="url" maxLength={2000} value={userProvidedUrl} onChange={(event) => setUserProvidedUrl(event.target.value)} /></label>
       <button className={button} type="submit">Review pasted job</button>
     </form>}
   </details>;

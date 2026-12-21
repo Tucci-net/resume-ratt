@@ -34,16 +34,19 @@ live preview and browser-based printing.
   backup.
 - Profile IDs partition local data; they are not authentication or security.
   The job store remains shared.
-- Discovery supports configured public Greenhouse and Lever boards; Ashby is
-  not implemented. Verification and application recording are manual.
-- Pasted jobs can be tailored but cannot yet be recorded in application history.
+- Discovery supports configured public Greenhouse and Lever boards and
+  USAJOBS; Ashby is not implemented. Verification and application recording
+  are manual.
+- URL import supports single Greenhouse-hosted postings only and is a
+  point-in-time observation; imported jobs are not refreshed.
 - Full lint has the pre-existing `no-explicit-any` failure in
   `tests/job-discovery.test.ts`; targeted lint passes.
 
 ## Project status
 
-**Current development milestone:** Phase 2A Alpha — Pasted job descriptions
-(implemented locally; awaiting review and commit).
+**Current development milestone:** Phase 2C Charlie — URL ingestion and source
+provenance (Greenhouse URL import implemented locally; awaiting review and
+commit).
 
 Phase 1D-4 selected-job tailoring is committed and has documented prior
 validation; final acceptance remains pending.
@@ -131,7 +134,7 @@ acceptance criteria remain unchanged; 1D-4 is an additive follow-up.
 </details>
 
 ### Phase 2 — Job Ingestion
-- [x] **2A Alpha** — Pasted job descriptions (implemented locally; awaiting review and commit)
+- [x] **2A Alpha** — Pasted job descriptions
 - [x] **2B Bravo** — Structured requirement extraction
 - [x] **2C Charlie** — URL ingestion and source provenance
 - [ ] **2D Delta** — Freshness, normalization, and ingestion hardening
@@ -376,12 +379,33 @@ does not display job counts.
 Use **Paste a job description** to enter a title, optional employer and
 location, and the original text. Review it before saving. Pasted jobs receive
 a stable local ID, retain the text as entered, and can be opened in the resume
-editor for tailoring. No provider, employer, URL, or requisition is inferred;
-posting freshness remains unknown. Pasted jobs do not yet support application
-history. Descriptions are limited to 200,000 characters. Like provider
-sightings, they are stored in the local job store below. Earlier versions that
-do not understand pasted jobs cannot read a job store containing them; keep a
-backup before downgrading.
+editor for tailoring and recorded in application history. No provider,
+employer, or requisition is inferred; posting freshness remains unknown. An
+optional posting URL may be entered; it is stored as unverified, is never
+fetched, and is not used for identity or grouping. Descriptions are limited to
+200,000 characters. Like provider sightings, they are stored in the local job
+store below. Earlier versions that do not understand pasted or imported jobs
+cannot read a job store containing them; keep a backup before downgrading.
+
+Use **Import a Greenhouse posting URL** for a single posting on
+`boards.greenhouse.io` or `job-boards.greenhouse.io`. Resume Ratt fetches only
+from Greenhouse's public job board API (`boards-api.greenhouse.io`, with
+published pay ranges requested); other hosts and arbitrary web pages are
+rejected, and redirects are not followed. Retrieval creates a server-held
+preview that expires after 10 minutes and writes nothing. Review the retrieved
+evidence, edit the title, employer, location, or description if needed, and
+save explicitly. The saved job (`url:<uuid>`) keeps the submitted URL,
+retrieval URL, reported posting URL, retrieval time, the retrieved values
+unchanged, the raw response (up to 256 KiB), and whether each saved field was
+retrieved, edited, or entered by you. Published pay ranges are shown as
+reported and are not converted to compensation; Greenhouse requisition IDs are
+shown but not used as identity. Importing the same board and posting again
+opens the existing record instead. Provider sightings with the same Greenhouse
+posting or URL are shown as possible overlaps but are never merged or grouped.
+Imported jobs are point-in-time observations: they are not refreshed or
+closed by source refreshes. Tailoring and application history use the exact
+imported job ID; application records keep the application-time description and
+import provenance. If retrieval fails, paste the description instead.
 
 The provider catalog describes provider types; `data/job-sources.yaml` is the
 separate list of employer boards to monitor. It starts empty. For example, to

@@ -23,6 +23,29 @@ process.env.RESUME_RATT_E2E_PROFILE_DIRECTORY = careerProfileDirectory;
 process.env.RESUME_RATT_E2E_PRODUCTION = String(!useDevelopmentServer);
 process.env.JOB_DISCOVERY_DIRECTORY = careerProfileDirectory;
 process.env.JOB_DISCOVERY_SOURCES_FILE = path.join(careerProfileDirectory, "job-sources.yaml");
+// Synthetic Greenhouse API responses served by the development-only URL-import fixture seam.
+process.env.RESUME_RATT_E2E_GREENHOUSE_FIXTURES = path.join(careerProfileDirectory, "greenhouse-fixtures.json");
+writeFileSync(
+  process.env.RESUME_RATT_E2E_GREENHOUSE_FIXTURES,
+  JSON.stringify({
+    "synthetic-e2e/1001": {
+      status: 200,
+      body: {
+        id: 1001,
+        title: "Synthetic Imported Platform Engineer",
+        company_name: "Synthetic Import Org",
+        location: { name: "Portland, OR" },
+        absolute_url: "https://careers.synthetic-import.example/jobs?gh_jid=1001",
+        content: "&lt;p&gt;Operate TypeScript services &amp;amp; improve reliability.&lt;/p&gt;",
+        requisition_id: "SYN-1001",
+        first_published: "2026-01-05T09:00:00-08:00",
+        updated_at: "2026-01-06T09:00:00-08:00",
+        pay_input_ranges: [{ min_cents: 10000000, max_cents: 13000000, currency_type: "USD", title: "Portland" }],
+      },
+    },
+    "synthetic-e2e/1003": { status: 503, body: {} },
+  }),
+);
 writeFileSync(
   process.env.JOB_DISCOVERY_SOURCES_FILE,
   `schemaVersion: 1
@@ -103,6 +126,7 @@ export default defineConfig({
       RESUME_RATT_E2E_PRODUCTION: String(!useDevelopmentServer),
       JOB_DISCOVERY_DIRECTORY: careerProfileDirectory,
       JOB_DISCOVERY_SOURCES_FILE: process.env.JOB_DISCOVERY_SOURCES_FILE,
+      RESUME_RATT_E2E_GREENHOUSE_FIXTURES: process.env.RESUME_RATT_E2E_GREENHOUSE_FIXTURES,
       NODE_ENV: useDevelopmentServer ? "development" : "production",
     },
   },

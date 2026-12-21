@@ -45,6 +45,13 @@ describe("pasted jobs", () => {
       const reloaded = new JsonJobRepository(file);
       expect(await reloaded.get(pasted.id)).toEqual(pasted);
       expect(await reloaded.get(providerJob.id)).toEqual(before);
+      expect(pasted).not.toHaveProperty("userProvidedUrl");
+      const linked = await reloaded.createPasted({ title: "Engineer", description: "Linked", userProvidedUrl: " https://example.com/careers/42 " });
+      expect(linked.userProvidedUrl).toEqual({ url: "https://example.com/careers/42", verification: "UNVERIFIED" });
+      expect(linked).not.toHaveProperty("sourceUrl");
+      expect(groupOpportunities([{ ...providerJob, sourceUrl: "https://example.com/careers/42" }, linked])).toHaveLength(2);
+      expect(PastedJobInputSchema.safeParse({ title: "Engineer", description: "Text", userProvidedUrl: "javascript:alert(1)" }).success).toBe(false);
+      expect(PastedJobInputSchema.safeParse({ title: "Engineer", description: "Text", userProvidedUrl: "" }).success).toBe(true);
       const withMetadata = await reloaded.createPasted({
         title: "Engineer", companyName: " Example ", location: " Portland, OR ", description: "Second description",
       });

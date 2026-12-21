@@ -171,17 +171,21 @@ export const NormalizedJobSchema = jobFields.extend({
   }
 });
 
+// A link the user typed alongside pasted text. It is never fetched or used as identity.
+export const UserProvidedUrlSchema = z.object({
+  url: httpUrl,
+  verification: z.literal("UNVERIFIED"),
+}).strict();
+
 export const PastedJobInputSchema = z.object({
   title: z.string().trim().min(1).max(500),
   companyName: z.string().trim().max(500).optional(),
   location: z.string().trim().max(500).optional(),
   description: z.string().max(200000).refine((value) => value.trim().length > 0, "Enter a job description."),
+  userProvidedUrl: z.union([z.literal(""), z.string().trim().max(2000).pipe(httpUrl)]).optional(),
 }).strict();
 
-export const PastedJobSchema = jobFields.extend({
-  sourceKind: z.literal("pasted"),
-  companyName: z.string().trim().min(1).optional(),
-  description: z.string().refine((value) => value.trim().length > 0),
+const providerIdentityForbidden = {
   providerId: z.never().optional(),
   sourceId: z.never().optional(),
   sourceJobId: z.never().optional(),
@@ -193,14 +197,97 @@ export const PastedJobSchema = jobFields.extend({
   requisitionEvidenceHistory: z.never().optional(),
   legacyRequisitionIds: z.never().optional(),
   urlHistory: z.never().optional(),
+};
+
+export const PastedJobSchema = jobFields.extend({
+  sourceKind: z.literal("pasted"),
+  companyName: z.string().trim().min(1).optional(),
+  description: z.string().refine((value) => value.trim().length > 0),
+  userProvidedUrl: UserProvidedUrlSchema.optional(),
+  urlImport: z.never().optional(),
+  ...providerIdentityForbidden,
 });
 
-export const DiscoveryJobSchema = z.union([NormalizedJobSchema, PastedJobSchema]);
+export const URL_IMPORT_RAW_LIMIT_BYTES = 256 * 1024;
+export const GREENHOUSE_BOARD_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const optionalDate = z.string().datetime({ offset: true }).optional();
+
+export const UrlImportFieldOriginSchema = z.enum(["retrieved", "edited", "user-provided"]);
+
+export const UrlImportPayRangeSchema = z.object({
+  title: z.string().optional(),
+  currency: z.string().optional(),
+  minCents: z.number().optional(),
+  maxCents: z.number().optional(),
+  blurb: z.string().optional(),
+}).strict();
+
+// Values exactly as the provider reported them at retrieval time; never edited.
+export const UrlImportRetrievedSchema = z.object({
+  title: z.string().trim().min(1),
+  companyName: z.string().trim().min(1).optional(),
+  location: z.string().trim().min(1).optional(),
+  description: z.string().optional(),
+  requisitionId: z.string().trim().min(1).optional(),
+  firstPublishedAt: optionalDate,
+  updatedAt: optionalDate,
+  applicationDeadline: optionalDate,
+  payRanges: z.array(UrlImportPayRangeSchema).optional(),
+}).strict();
+
+export const UrlImportSchema = z.object({
+  provider: z.literal("greenhouse-job-board"),
+  boardToken: z.string().regex(GREENHOUSE_BOARD_TOKEN_PATTERN),
+  postingId: z.string().regex(/^\d{1,20}$/),
+  submittedUrl: httpsUrl,
+  retrievalUrl: httpsUrl.refine(
+    (value) => new URL(value).hostname === "boards-api.greenhouse.io",
+    "Retrieval must use the Greenhouse public API host.",
+  ),
+  reportedPostingUrl: httpUrl,
+  retrievedAt: z.string().datetime({ offset: true }),
+  retrieved: UrlImportRetrievedSchema,
+  raw: z.object({
+    mediaType: z.string(),
+    byteLength: z.number().int().nonnegative().max(URL_IMPORT_RAW_LIMIT_BYTES),
+    body: z.string(),
+  }).strict(),
+  fieldOrigins: z.object({
+    title: UrlImportFieldOriginSchema,
+    companyName: UrlImportFieldOriginSchema.optional(),
+    location: UrlImportFieldOriginSchema.optional(),
+    description: UrlImportFieldOriginSchema,
+  }).strict(),
+}).strict();
+
+export const UrlImportedJobSchema = jobFields.extend({
+  sourceKind: z.literal("url"),
+  id: z.string().regex(/^url:[0-9a-f-]{36}$/),
+  companyName: z.string().trim().min(1).optional(),
+  description: z.string().refine((value) => value.trim().length > 0),
+  urlImport: UrlImportSchema,
+  userProvidedUrl: z.never().optional(),
+  ...providerIdentityForbidden,
+});
+
+export const UrlImportReviewSchema = z.object({
+  previewId: z.string().uuid(),
+  title: z.string().trim().min(1).max(500),
+  companyName: z.string().trim().max(500).optional(),
+  location: z.string().trim().max(500).optional(),
+  description: z.string().max(200000).refine((value) => value.trim().length > 0, "Enter a job description."),
+}).strict();
+
+export const DiscoveryJobSchema = z.union([NormalizedJobSchema, PastedJobSchema, UrlImportedJobSchema]);
 
 export type ConfiguredJobSource = z.infer<typeof ConfiguredJobSourceSchema>;
 export type NormalizedJob = z.infer<typeof NormalizedJobSchema>;
 export type PastedJobInput = z.infer<typeof PastedJobInputSchema>;
 export type PastedJob = z.infer<typeof PastedJobSchema>;
+export type UrlImport = z.infer<typeof UrlImportSchema>;
+export type UrlImportRetrieved = z.infer<typeof UrlImportRetrievedSchema>;
+export type UrlImportedJob = z.infer<typeof UrlImportedJobSchema>;
+export type UrlImportReview = z.infer<typeof UrlImportReviewSchema>;
 export type DiscoveryJob = z.infer<typeof DiscoveryJobSchema>;
 export type JobStatus = z.infer<typeof JobStatusSchema>;
 export type VerificationObservation = z.infer<typeof VerificationObservationSchema>;

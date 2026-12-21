@@ -32,7 +32,7 @@ type Candidate = {
   location?: string;
   providerId?: string;
   sourceId?: string;
-  sourceKind?: "provider" | "pasted";
+  sourceKind?: "provider" | "pasted" | "url";
   reviewStatus?: JobStatus;
   roleFamilies: string[];
   compensationKnown: boolean;
@@ -152,11 +152,13 @@ function candidateMatch(item: Candidate, filters: InboxFilters): Result {
       : fields.some((value) => !value?.trim()) ? "unknown" : "no");
   }
   if (filters.source) {
-    if (filters.source === "pasted") checks.push(item.sourceKind === "pasted" ? "match" : item.sourceKind ? "no" : "unknown");
-    else {
+    if (filters.source === "pasted" || filters.source === "url") {
+      checks.push(item.sourceKind === filters.source ? "match" : item.sourceKind ? "no" : "unknown");
+    } else {
       const [kind, value] = filters.source.split(":", 2);
       const actual = kind === "provider" ? item.providerId : item.sourceId;
-      checks.push(actual ? actual === value ? "match" : "no" : item.sourceKind === "pasted" ? "no" : "unknown");
+      checks.push(actual ? actual === value ? "match" : "no"
+        : item.sourceKind === "pasted" || item.sourceKind === "url" ? "no" : "unknown");
     }
   }
   if (filters.location.trim()) checks.push(item.location?.trim()

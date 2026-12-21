@@ -7,7 +7,7 @@ import { ConfiguredJobSourceSchema, DiscoveryJobSchema, ProviderQuerySummarySche
 import { AssessmentSchema } from "@/lib/job-discovery/assessment";
 import type { Assessment } from "@/lib/job-discovery/assessment";
 import { activeVerificationEvents, EmployerVerificationSchema, JobFreshnessSchema } from "@/lib/job-discovery/verification";
-import type { DiscoveryJob, JobStatus } from "@/lib/job-discovery/model";
+import type { DiscoveryJob, JobStatus, UrlImportedJob } from "@/lib/job-discovery/model";
 import { RecordVerificationModal } from "./record-verification-modal";
 import type { VerificationSubmission } from "./record-verification-modal";
 import { VerificationStatus } from "./verification-status";
@@ -16,6 +16,7 @@ import { parseResumeDraftStore, RESUME_DRAFT_STORAGE_KEY } from "@/lib/resume/pe
 import { ApplicationHistory, RecordApplication } from "./application-history";
 import type { ApplicationMutation, SnapshotOption } from "./application-history";
 import { PastedJobForm } from "./pasted-job-form";
+import { UrlImportForm } from "./url-import-form";
 import { applicationEntry, defaultInboxFilters, filterInbox, opportunityEntry } from "@/lib/job-discovery/inbox";
 import type { InboxFilters } from "@/lib/job-discovery/inbox";
 
@@ -253,6 +254,7 @@ export function JobDiscoveryInbox() {
     </header>
     {error && <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
     {inbox?.applicationHistoryError && <p role="alert" className="mt-4 text-sm">{inbox.applicationHistoryError}</p>}
+    <UrlImportForm onSaved={() => { changeTab("new"); void request("GET"); }} />
     <PastedJobForm onSaved={() => { changeTab("new"); void request("GET"); }} />
     <div className="my-6 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       <p>Last successful source refresh: {successfulDates.length ? new Date(successfulDates[successfulDates.length - 1]!).toLocaleString() : "Never"}</p>
@@ -283,7 +285,7 @@ export function JobDiscoveryInbox() {
       <div className="flex flex-wrap gap-3">
         <label>Search title, employer or description{" "}<input className={button} value={filters.search} onChange={(event) => changeFilters({ search: event.target.value })} /></label>
         <label>Source or provider{" "}<select className={button} value={filters.source} onChange={(event) => changeFilters({ source: event.target.value })}>
-          <option value="">All sources</option><option value="pasted">Pasted jobs</option>
+          <option value="">All sources</option><option value="pasted">Pasted jobs</option><option value="url">Imported from URL</option>
           {providers.map((provider) => <option key={provider} value={`provider:${provider}`}>Provider: {provider}</option>)}
           {sources.map((source) => <option key={source} value={`source:${source}`}>Source: {source}</option>)}
         </select></label>
@@ -346,8 +348,10 @@ export function JobDiscoveryInbox() {
         {opportunity.sightings.length > 1 && <p className="mt-2 text-sm">Grouped {opportunity.sightings.length} sightings: {opportunity.matchReasons.join("; ")}. Status and Pull remain per sighting.</p>}
         {opportunity.assessment ? <AssessmentSummary assessment={opportunity.assessment} /> : <p className="mt-2 text-sm">Assessment unavailable; legacy results are shown below.</p>}
         {opportunity.sightings.length > 1 && opportunity.sightings.some(({ match }) => match.freshness.review === "CONFLICT") && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">At least one sighting has closure evidence; review all sources before applying.</p>}
-        {opportunity.sightings.map(({ job, match }) => <section key={job.id} aria-label={job.sourceKind === "pasted" ? `Pasted job ${job.id}` : `Sighting ${job.sourceId}: ${job.sourceJobId}`} className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-        <p className="break-all text-sm font-medium">{job.sourceKind === "pasted" ? `Source: Pasted by you · Job ID: ${job.id}` : `Source: ${job.sourceId} (${job.providerId}) · Job ID: ${job.sourceJobId}`} · Status: {job.status}</p>
+        {opportunity.sightings.map(({ job, match }) => <section key={job.id} aria-label={job.sourceKind === "pasted" ? `Pasted job ${job.id}` : job.sourceKind === "url" ? `Imported job ${job.id}` : `Sighting ${job.sourceId}: ${job.sourceJobId}`} className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <p className="break-all text-sm font-medium">{job.sourceKind === "pasted" ? `Source: Pasted by you · Job ID: ${job.id}` : job.sourceKind === "url" ? `Source: Imported from Greenhouse URL · Job ID: ${job.id}` : `Source: ${job.sourceId} (${job.providerId}) · Job ID: ${job.sourceJobId}`} · Status: {job.status}</p>
+        {job.sourceKind === "pasted" && job.userProvidedUrl && <p className="text-sm break-all">Posting URL you entered (unverified; not fetched): <a className="underline" href={job.userProvidedUrl.url} target="_blank" rel="noopener noreferrer">{job.userProvidedUrl.url}</a></p>}
+        {job.sourceKind === "url" && <UrlImportProvenance job={job} />}
         {job.employerId && <p className="text-sm">Employer ID: {job.employerId}</p>}
         {job.requisitionId && <p className="text-sm">Requisition ID: {job.requisitionId}{job.requisitionEvidence ? ` · Issuer: ${job.requisitionEvidence.namespace} · Field: ${job.requisitionEvidence.sourceField} · Observed: ${job.requisitionEvidence.observedAt}` : " (unscoped historical evidence)"}</p>}
         {job.requisitionEvidence && <p className="text-sm break-all">Raw requisition: {job.requisitionEvidence.rawValue} · <a className="underline" href={job.requisitionEvidence.sourceUrl} target="_blank" rel="noopener noreferrer">Source</a></p>}
@@ -392,6 +396,7 @@ export function JobDiscoveryInbox() {
         <div className="mt-4 flex flex-wrap gap-2">
           <Link className={button} href={`/resume?jobId=${encodeURIComponent(job.id)}`}>Tailor this job</Link>
           {job.sourceUrl && <a className={button} href={job.sourceUrl} target="_blank" rel="noopener noreferrer">Open</a>}
+          {job.sourceKind === "url" && <a className={button} href={job.urlImport.reportedPostingUrl} target="_blank" rel="noopener noreferrer">Open reported posting</a>}
           {job.applyUrl && job.applyUrl !== job.sourceUrl && <a className={button} href={job.applyUrl} target="_blank" rel="noopener noreferrer">Application link</a>}
           <button className={button} type="button" disabled={busy} onClick={() => setVerificationModal({ job })}>Record verification</button>
           {job.status !== "possibly-closed" && <button className={button} type="button" disabled={busy} onClick={() => setStatus(job.id, "saved")}>Save</button>}
@@ -403,6 +408,20 @@ export function JobDiscoveryInbox() {
     </div>}
     {verificationModal && <RecordVerificationModal key={`${verificationModal.job.id}-${verificationModal.correctsEventId ?? "new"}`} job={verificationModal.job} correctsEventId={verificationModal.correctsEventId} isOpen onClose={() => setVerificationModal(null)} onSubmit={handleRecordVerification} />}
   </main>;
+}
+
+function UrlImportProvenance({ job }: { job: UrlImportedJob }) {
+  const { urlImport } = job;
+  return <details className="mt-1 text-sm">
+    <summary>Import provenance (point-in-time; retrieved {urlImport.retrievedAt})</summary>
+    <p className="break-all">Submitted URL: {urlImport.submittedUrl}</p>
+    <p className="break-all">Retrieved from: {urlImport.retrievalUrl}</p>
+    <p className="break-all">Reported posting URL: <a className="underline" href={urlImport.reportedPostingUrl} target="_blank" rel="noopener noreferrer">{urlImport.reportedPostingUrl}</a></p>
+    <p>Greenhouse board: {urlImport.boardToken} · Posting ID: {urlImport.postingId}{urlImport.retrieved.requisitionId ? ` · Reported requisition: ${urlImport.retrieved.requisitionId}` : ""}</p>
+    <p>Field origins: {Object.entries(urlImport.fieldOrigins).map(([key, value]) => `${key} ${value}`).join(" · ")}</p>
+    {urlImport.retrieved.payRanges?.map((range, index) => <p key={index}>Reported pay range: {range.title ? `${range.title}: ` : ""}{range.currency ?? "Currency not stated"} {range.minCents === undefined ? "?" : range.minCents / 100}–{range.maxCents === undefined ? "?" : range.maxCents / 100} (not used as compensation)</p>)}
+    <p>This record is not refreshed; the posting may have changed or closed since retrieval.</p>
+  </details>;
 }
 
 function AssessmentSummary({ assessment }: { assessment: Assessment }) {

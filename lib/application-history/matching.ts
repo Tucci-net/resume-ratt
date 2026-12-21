@@ -12,8 +12,9 @@ function normalized(value: string): string {
 
 function relation(job: DiscoveryJob, application: Application, boards: SourceBoard[]): Relation {
   const old = application.opening;
-  if (job.sourceKind === "pasted" || old.sourceKind === "pasted") {
-    return job.sourceKind === "pasted" && old.sourceKind === "pasted" && old.jobId === job.id
+  const oldLocal = old.sourceKind === "pasted" || old.sourceKind === "url";
+  if (job.sourceKind === "pasted" || job.sourceKind === "url" || oldLocal) {
+    return job.sourceKind === old.sourceKind && old.jobId === job.id
       ? "EXACT" : "INSUFFICIENT_EVIDENCE";
   }
   const board = boards.find((item) => item.sourceId === job.sourceId && item.providerId === job.providerId)?.boardId;
@@ -99,8 +100,9 @@ export function reviewApplications(jobs: DiscoveryJob[], applications: Applicati
     NO_KNOWN_APPLICATION: "No matching application is recorded for this profile.",
     INSUFFICIENT_EVIDENCE: "Available identity evidence cannot establish the relationship.",
   };
-  const evidence = matches.map(({ application }) =>
-    `Recorded ${application.opening.providerId} source ${application.opening.sourceId}, board ${application.opening.boardId ?? "unknown"}, posting ${application.opening.sourceJobId}` +
+  const evidence = matches.map(({ application }) => application.opening.sourceKind === "pasted" || application.opening.sourceKind === "url"
+    ? `Recorded ${application.opening.sourceKind === "url" ? "URL-imported" : "pasted"} job ${application.opening.jobId}.`
+    : `Recorded ${application.opening.providerId} source ${application.opening.sourceId}, board ${application.opening.boardId ?? "unknown"}, posting ${application.opening.sourceJobId}` +
     (application.opening.requisitionEvidence ? `; requisition ${application.opening.requisitionEvidence.namespace}:${application.opening.requisitionEvidence.value}` : "") + ".",
   );
   return { relation: selected, reasons: [reasons[selected], ...evidence], applicationIds: matches.map(({ application }) => application.id), visibility };

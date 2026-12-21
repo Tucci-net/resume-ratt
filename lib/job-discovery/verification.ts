@@ -109,7 +109,7 @@ export type JobFreshness = z.infer<typeof JobFreshnessSchema>;
 
 export function assessJobFreshness(job: DiscoveryJob, now: Date = new Date()): JobFreshness {
   const sourceAge = now.getTime() - Date.parse(job.lastSeenAt);
-  const source = job.sourceKind === "pasted" ? "UNKNOWN"
+  const source = job.sourceKind === "pasted" || job.sourceKind === "url" ? "UNKNOWN"
     : job.status === "possibly-closed" ? "MISSING"
     : sourceAge < 0 ? "FUTURE"
     : sourceAge >= freshnessMs ? "STALE" : "RECENT";
