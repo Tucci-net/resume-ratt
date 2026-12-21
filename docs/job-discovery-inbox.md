@@ -64,3 +64,40 @@ field origins, and any reported pay ranges under **Import provenance**. Their
 freshness is labeled as a point-in-time snapshot. Neither kind is grouped with
 provider sightings, and source refreshes never update or close them. See the
 README for the URL-import contract.
+
+## Refresh safeguards
+
+- **Closing dates.** When a stored `closingDate` has passed, the job asks for a
+  recheck before applying. Its status is not changed. A manual "open" check
+  recorded after the closing date keeps the job current.
+- **Malformed records.** A provider record that fails validation is set aside
+  and listed under the source as skipped, with its ID and failing field names
+  only. Its stored copy is kept and is not marked closed. A record without a
+  usable provider ID still fails the whole refresh.
+- **Empty boards.** If Greenhouse or Lever returns zero jobs while tracked jobs
+  from that source are still open, the refresh is recorded as failed. Nothing
+  is marked closed. USAJOBS searches never mark absent jobs closed.
+- **Blank fields.** Whitespace-only locations are treated as unknown, not as a
+  location. Lever pay currency is trimmed and upper-cased.
+
+## Job requirements
+
+The **Job requirements** panel under the selected job (on the résumé page)
+holds only requirements you have confirmed or dismissed. These decisions are
+stored in `job-requirements.json`, next to `jobs.json`, so refreshes cannot
+change them.
+
+- **USAJOBS suggestions.** Qualification summary, requirements, and education
+  text is offered as suggestions, split only on line breaks, list items, and
+  bullets. Confirming one keeps the verbatim source excerpt and its
+  observation time. You can still edit the wording.
+- **Other sources.** Greenhouse, Lever, pasted, and URL-import jobs have no
+  suggestions; add requirements in your own words.
+- **Evidence candidates.** Each confirmed requirement lists Career Library
+  items whose tags or skills appear in its wording. Each candidate shows the
+  item ID, canonical revision, claim status, and linked Evidence Record IDs.
+- **Match labels.** A requirement is labeled *linked evidence*, *claim only*,
+  or *unknown*. Unknown means no term overlap; it does not mean you lack the
+  qualification.
+- **No scores or writes.** No scores are computed, and Career Library records
+  are never modified.

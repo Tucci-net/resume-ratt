@@ -41,10 +41,12 @@ const responseSchema = z.object({
   SearchResult: z.object({
     SearchResultCount: z.number().int().nonnegative(),
     SearchResultCountAll: z.number().int().nonnegative(),
-    SearchResultItems: z.array(itemSchema),
+    // Only identity is validated while paging; normalizeJob validates each full record.
+    SearchResultItems: z.array(z.object({ MatchedObjectId: nonemptyText }).passthrough()),
   }),
 });
 type USAJobsItem = z.infer<typeof itemSchema>;
+type USAJobsRawItem = z.infer<typeof responseSchema>["SearchResult"]["SearchResultItems"][number];
 
 function sourceConfig(source: ConfiguredJobSource) {
   const valid = ConfiguredJobSourceSchema.parse(source);
@@ -71,7 +73,7 @@ function amount(value: string | null | undefined): number | undefined {
   return parsed;
 }
 
-export class USAJobsAdapter implements JobSourceAdapter<USAJobsItem> {
+export class USAJobsAdapter implements JobSourceAdapter<USAJobsRawItem> {
   readonly providerId = "usajobs";
 
   constructor(
@@ -83,12 +85,16 @@ export class USAJobsAdapter implements JobSourceAdapter<USAJobsItem> {
     }),
   ) {}
 
-  async fetchJobs(source: ConfiguredJobSource): Promise<USAJobsItem[]> {
+  rawJobId(raw: USAJobsRawItem): string {
+    return raw.MatchedObjectId;
+  }
+
+  async fetchJobs(source: ConfiguredJobSource): Promise<USAJobsRawItem[]> {
     const valid = sourceConfig(source);
     const { email, key } = this.credentials();
     if (!email?.trim() || !key?.trim()) throw new Error("USAJOBS credentials are not configured.");
     const pageSize = valid.search.resultsPerPage ?? 100;
-    const jobs = new Map<string, USAJobsItem>();
+    const jobs = new Map<string, USAJobsRawItem>();
     let total: number | undefined;
     let received = 0;
     for (let page = 1; page <= 100; page++) {
@@ -140,7 +146,7 @@ export class USAJobsAdapter implements JobSourceAdapter<USAJobsItem> {
     throw new Error("USAJOBS pagination exceeded the safety limit.");
   }
 
-  normalizeJob(raw: USAJobsItem, source: ConfiguredJobSource): NormalizedJob {
+  normalizeJob(raw: USAJobsRawItem | USAJobsItem, source: ConfiguredJobSource): NormalizedJob {
     const valid = sourceConfig(source);
     const item = itemSchema.parse(raw);
     const job = item.MatchedObjectDescriptor;

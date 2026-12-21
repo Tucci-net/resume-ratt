@@ -45,6 +45,7 @@ const responseSchema = z.object({
     lastAttemptAt: z.string(),
     lastSuccessfulAt: z.string().optional(),
     error: z.string().optional(),
+    rejectedRecords: z.array(z.object({ sourceJobId: z.string(), reason: z.string() })).optional(),
   })),
   opportunities: z.array(z.object({
     id: z.string(),
@@ -263,6 +264,15 @@ export function JobDiscoveryInbox() {
       {failed.map((source) => <p role="alert" className="mt-2 text-red-700 dark:text-red-300" key={source.id}>
         {source.companyName}: {inbox?.states.find((state) => state.sourceId === source.id)?.error}
       </p>)}
+      {enabled.map((source) => {
+        const rejected = inbox?.states.find((state) => state.sourceId === source.id)?.rejectedRecords;
+        return rejected?.length ? <details className="mt-2 text-amber-800 dark:text-amber-300" key={`rejected-${source.id}`}>
+          <summary>{source.companyName}: {rejected.length} posting(s) skipped as malformed; stored copies were kept and not marked closed</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {rejected.map((record) => <li key={record.sourceJobId}>{record.sourceJobId}: {record.reason}</li>)}
+          </ul>
+        </details> : null;
+      })}
       {!!inbox?.providerQueries?.length && <details className="mt-3">
         <summary>Planned provider searches</summary>
         <ul className="mt-2 space-y-2">

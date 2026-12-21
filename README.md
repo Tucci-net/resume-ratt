@@ -138,9 +138,11 @@ acceptance criteria remain unchanged; 1D-4 is an additive follow-up.
 - [x] **2B Bravo** — Structured requirement extraction
 - [x] **2C Charlie** — URL ingestion and source provenance
 - [ ] **2D Delta** — Freshness, normalization, and ingestion hardening
+  (implemented, pending review; see [refresh safeguards](./docs/job-discovery-inbox.md#refresh-safeguards))
 
 ### Phase 3 — Matching
 - [ ] **3A Alpha** — Requirement-to-evidence matching
+  (implemented, pending review; see [job requirements](./docs/job-discovery-inbox.md#job-requirements))
 - [ ] **3B Bravo** — Direct, transferable, partial, and gap classification
 - [ ] **3C Charlie** — Explainable career/job fit scoring
 - [ ] **3D Delta** — Matching validation and human override

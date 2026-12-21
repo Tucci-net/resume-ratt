@@ -43,6 +43,7 @@ export function VerificationStatus({ job, freshness, manual, employer }: Verific
     <div className="mt-3 rounded-md bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-800">
       <p className="font-medium">Posting evidence</p>
       <p>{sourceLabels[freshness.source]}</p>
+      {freshness.closingPassed && <p className="font-medium">Source closing date has passed ({job.closingDate}); recheck before applying.</p>}
       <p className="text-xs opacity-75">{job.sourceKind === "pasted" ? "Added" : job.sourceKind === "url" ? "Retrieved" : "Last seen"}: {job.lastSeenAt}</p>
       <p>{manualLabels[manual]}{latest ? ` · ${latest.recordedAt}` : ""}</p>
       <p>{employerLabels[employer]}</p>

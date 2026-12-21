@@ -8,6 +8,16 @@ export type EvidenceOverlap = {
   jobField: "title" | "description";
 };
 
+export type TermOverlap = Omit<EvidenceOverlap, "jobField">;
+
+/** Career Library tags and skills that appear as whole phrases in the given text. */
+export function findTermOverlap(text: string, item: CareerLibraryItem): TermOverlap[] {
+  return (["tag", "skill"] as const).flatMap((source) =>
+    (source === "tag" ? item.tags : item.skills)
+      .filter((value) => hasPhrase(text, value))
+      .map((value) => ({ source, value })));
+}
+
 export function findEvidenceOverlap(
   job: DiscoveryJob,
   item: CareerLibraryItem,

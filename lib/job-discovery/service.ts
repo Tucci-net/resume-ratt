@@ -1,8 +1,32 @@
+import { z } from "zod";
+import type { JobSourceAdapter } from "./adapter";
 import { GreenhouseAdapter } from "./greenhouse";
 import { LeverAdapter } from "./lever";
 import { USAJobsAdapter } from "./usajobs";
 import { JsonJobRepository } from "./repository";
+import type { RejectedSourceRecord } from "./repository";
 import type { ConfiguredJobSource, DiscoveryJob, EmployerAttestation, NormalizedJob, VerificationObservation } from "./model";
+
+function rejectionReason(error: unknown): string {
+  if (error instanceof z.ZodError) {
+    const fields = [...new Set(error.issues.map((issue) => issue.path.join(".") || "record"))];
+    return `Invalid or missing fields: ${fields.slice(0, 8).join(", ")}`;
+  }
+  return error instanceof Error ? error.message : "Record could not be normalized.";
+}
+
+function normalizeEach<TRaw>(adapter: JobSourceAdapter<TRaw>, raw: TRaw[], source: ConfiguredJobSource) {
+  const jobs: NormalizedJob[] = [];
+  const rejected: RejectedSourceRecord[] = [];
+  for (const item of raw) {
+    try {
+      jobs.push(adapter.normalizeJob(item, source));
+    } catch (error) {
+      rejected.push({ sourceJobId: adapter.rawJobId(item), reason: rejectionReason(error) });
+    }
+  }
+  return { jobs, rejected, received: raw.length };
+}
 
 export class JobDiscoveryService {
   private running = false;
@@ -22,26 +46,31 @@ export class JobDiscoveryService {
     this.running = true;
     try {
       for (const source of sources.filter((item) => item.enabled)) {
-        let jobs: NormalizedJob[];
+        let result: ReturnType<typeof normalizeEach>;
         try {
           if (source.providerId === "greenhouse") {
-            const raw = await this.adapters.greenhouse.fetchJobs(source);
-            jobs = raw.map((job) => this.adapters.greenhouse.normalizeJob(job, source));
+            result = normalizeEach(this.adapters.greenhouse, await this.adapters.greenhouse.fetchJobs(source), source);
           } else if (source.providerId === "lever") {
-            const raw = await this.adapters.lever.fetchJobs(source);
-            jobs = raw.map((job) => this.adapters.lever.normalizeJob(job, source));
+            result = normalizeEach(this.adapters.lever, await this.adapters.lever.fetchJobs(source), source);
           } else if (source.providerId === "usajobs") {
-            const raw = await this.usaJobs.fetchJobs(source);
-            jobs = raw.map((job) => this.usaJobs.normalizeJob(job, source));
+            result = normalizeEach(this.usaJobs, await this.usaJobs.fetchJobs(source), source);
           } else {
             throw new Error(`Provider "${source.providerId}" is not implemented.`);
+          }
+          // USAJOBS searches never mark absent jobs closed, so an empty search result is benign there.
+          if (result.received === 0 && source.providerId !== "usajobs") {
+            const tracked = (await this.repository.list()).filter((job) =>
+              job.sourceKind !== "pasted" && job.sourceKind !== "url" && job.sourceId === source.id && job.status !== "possibly-closed");
+            if (tracked.length) {
+              throw new Error(`Source returned no jobs while ${tracked.length} tracked job(s) are open; they were not marked closed. Refresh again or verify the board.`);
+            }
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           await this.repository.failedRefresh(source, this.now().toISOString(), message);
           continue;
         }
-        await this.repository.successfulRefresh(source, jobs, this.now().toISOString());
+        await this.repository.successfulRefresh(source, result.jobs, this.now().toISOString(), result.rejected);
       }
     } finally {
       this.running = false;

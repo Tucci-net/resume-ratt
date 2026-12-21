@@ -18,6 +18,7 @@ import { z } from "zod";
 import { AccordionSection } from "@/components/features/accordion-section";
 import { AtsSafePreview } from "@/components/features/ats-safe-preview";
 import { CareerLibraryPanel } from "@/components/features/career-library-panel";
+import { JobRequirementsPanel } from "@/components/features/job-requirements-panel";
 import { ResumeContentEditor } from "@/components/features/resume-content-editor";
 import { ResumeDocument } from "@/components/features/resume-document";
 import { ResumePdfDocument } from "@/components/features/resume-pdf-document";
@@ -608,6 +609,7 @@ export function ResumeBuilder() {
                   <p className="font-medium">Available job description</p>
                   <p className="mt-1 break-words">{selectedJob.description || "No job description was included in this posting."}</p>
                 </div>
+                <JobRequirementsPanel job={selectedJob} items={careerLibrary.items} evidenceRecords={careerLibrary.evidenceRecords} />
                 {tailoringDraftId === activeDraft.id ? (
                   <p role="status" className="mt-3">Job-specific Working Draft: {activeDraft.name}</p>
                 ) : (
