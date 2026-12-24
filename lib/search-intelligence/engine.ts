@@ -414,6 +414,9 @@ export function buildSearchProfile(
               ),
             ],
       excludedLocations: preferences.locationRules.excludedLocations,
+      ...(preferences.locationRules.nearbyLocations
+        ? { nearbyLocations: preferences.locationRules.nearbyLocations }
+        : {}),
       willingToRelocate:
         preferences.locationRules.willingToRelocate ??
         careerProfile.locations.willingToRelocate,

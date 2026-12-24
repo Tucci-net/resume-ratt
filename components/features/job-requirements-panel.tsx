@@ -13,12 +13,22 @@ import {
 } from "@/lib/job-requirements/model";
 import type { JobRequirement, RequirementKind, RequirementSuggestion } from "@/lib/job-requirements/model";
 import type { CareerLibraryItem, EvidenceRecord } from "@/lib/resume/model";
+import { ResearchOpportunitySchema } from "@/lib/research-handoff/model";
 
 const responseSchema = z.object({
   requirements: z.array(JobRequirementSchema),
   suggestions: z.array(z.object({ field: RequirementSourceFieldSchema, excerpt: z.string(), observedAt: z.string() })),
 });
 const errorSchema = z.object({ error: z.string() });
+const researchResponseSchema = z.object({
+  entries: z.array(z.object({
+    handoffId: z.string(),
+    receivedAt: z.string(),
+    generatedBy: z.string().optional(),
+    opportunity: z.object({ research: ResearchOpportunitySchema.optional() }).passthrough(),
+  }).passthrough()),
+});
+type ResearchEntry = z.infer<typeof researchResponseSchema>["entries"][number];
 const KINDS = RequirementKindSchema.options;
 const STATE_LABELS: Record<RequirementEvidenceState, string> = {
   "evidence-linked": "Career Library candidate with linked evidence",
@@ -79,6 +89,7 @@ export function JobRequirementsPanel({ job, items, evidenceRecords }: {
 }) {
   const [requirements, setRequirements] = useState<JobRequirement[]>([]);
   const [suggestions, setSuggestions] = useState<RequirementSuggestion[]>([]);
+  const [research, setResearch] = useState<ResearchEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,6 +112,22 @@ export function JobRequirementsPanel({ job, items, evidenceRecords }: {
   useEffect(() => {
     load().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Requirements could not be loaded."));
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/research-handoff?jobId=${encodeURIComponent(job.id)}`, { cache: "no-store" })
+      .then(async (response) => response.ok ? researchResponseSchema.parse(await response.json()).entries : [])
+      .then((entries) => { if (active) setResearch(entries); })
+      .catch(() => { if (active) setResearch([]); });
+    return () => { active = false; };
+  }, [job.id]);
+
+  const reviewedTexts = new Set(requirements.map((requirement) => requirement.text.trim().toLowerCase()));
+  const researchQualifications = [...new Map(research.flatMap((entry) => [
+    ...(entry.opportunity.research?.requiredQualifications ?? []).map((text) => ({ text, kind: "required" as const, entry })),
+    ...(entry.opportunity.research?.preferredQualifications ?? []).map((text) => ({ text, kind: "preferred" as const, entry })),
+  ]).filter((item) => !reviewedTexts.has(item.text.trim().toLowerCase())).map((item) => [`${item.kind}:${item.text}`, item])).values()];
+  const concerns = [...new Set(research.flatMap((entry) => entry.opportunity.research?.concerns ?? []))];
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -147,6 +174,25 @@ export function JobRequirementsPanel({ job, items, evidenceRecords }: {
               />
             ))}
           </ul>
+        </div>
+      )}
+
+      {loaded && (researchQualifications.length > 0 || concerns.length > 0) && (
+        <div className="mt-3" aria-label="Research-reported qualifications">
+          <p className="text-xs font-medium">Research-reported qualifications (assistant-generated; unverified) ({researchQualifications.length})</p>
+          <p className="text-xs text-neutral-500">From {research.length} research handoff entr{research.length === 1 ? "y" : "ies"}{research[0]?.generatedBy ? ` by ${research[0].generatedBy}` : ""}. Confirm only what the employer posting actually requires.</p>
+          <ul className="mt-1 space-y-1">
+            {researchQualifications.map((item) => (
+              <li key={`${item.kind}:${item.text}`} className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-200 p-2 text-xs dark:border-neutral-800">
+                <span className="flex-1">{item.text} <span className="text-neutral-500">({item.kind}, research received {item.entry.receivedAt})</span></span>
+                <button type="button" disabled={busy} className={BUTTON_CLASS}
+                  onClick={() => void run(() => send("POST", { jobId: job.id, text: item.text, kind: item.kind, status: "confirmed", origin: { type: "user" } }))}>
+                  Confirm as requirement
+                </button>
+              </li>
+            ))}
+          </ul>
+          {concerns.length > 0 && <div className="mt-2 text-xs"><p className="font-medium">Qualification concerns noted by research</p><ul className="list-disc pl-5">{concerns.map((concern) => <li key={concern}>{concern}</li>)}</ul></div>}
         </div>
       )}
 

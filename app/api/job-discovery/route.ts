@@ -13,6 +13,7 @@ import { applicationRepository } from "@/lib/application-history/runtime";
 import { reviewApplications } from "@/lib/application-history/matching";
 import { getApplicationProfileId } from "@/lib/application-history/profile";
 import { YamlRoleTaxonomyRepository } from "@/lib/taxonomy/repository";
+import { researchHandoffRepository } from "@/lib/research-handoff/runtime";
 
 function unavailable() {
   return NextResponse.json(
@@ -38,11 +39,12 @@ async function getInboxResponse(search?: NonNullable<Awaited<ReturnType<typeof l
   if (!context) return missingProfile();
   const { sources, strategy, queries } = context;
   const applicationProfileId = getApplicationProfileId();
-  const [jobs, states, applications, taxonomy] = await Promise.all([
+  const [jobs, states, applications, taxonomy, research] = await Promise.all([
     discoveryRuntime.repository.list(),
     discoveryRuntime.repository.sourceStates(),
     applicationProfileId ? applicationRepository.list(applicationProfileId) : Promise.resolve(undefined),
     new YamlRoleTaxonomyRepository().load(),
+    researchHandoffRepository.summaries(),
   ]);
   const boards = [
     ...states.map((state) => ({
@@ -69,6 +71,7 @@ async function getInboxResponse(search?: NonNullable<Awaited<ReturnType<typeof l
     jobs: evaluated,
     opportunities,
     applications,
+    research,
     discoveryRoleFamilies: taxonomy.families.map((family) => {
       const titles = taxonomy.titles.filter((title) => title.roleFamilyIds.includes(family.id));
       const titleIds = new Set(titles.map((title) => title.id));

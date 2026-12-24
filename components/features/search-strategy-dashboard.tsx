@@ -775,6 +775,7 @@ function createPreview(
           ? preferences.locationRules.preferredLocations
           : strategy.searchProfile.locationRules.preferredLocations,
       excludedLocations: preferences.locationRules.excludedLocations,
+      nearbyLocations: preferences.locationRules.nearbyLocations,
       willingToRelocate:
         preferences.locationRules.willingToRelocate ??
         strategy.searchProfile.locationRules.willingToRelocate,

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { activeEvents, applicationState, effectiveEvent, linkedResumeSnapshot } from "@/lib/application-history/model";
+import { activeEvents, applicationState, effectiveEvent, linkedResumeSnapshot, pendingFollowUps } from "@/lib/application-history/model";
 import type { Application, ApplicationContextInput, ApplicationStatus, EventValue } from "@/lib/application-history/model";
 import type { DiscoveryJob } from "@/lib/job-discovery/model";
 
@@ -11,9 +11,10 @@ export type ClassificationOptions = {
   roleFamilies: Array<{ id: string; label: string }>;
   tags: Array<{ entityType: "skill" | "responsibility" | "industry" | "tag"; id: string; label: string }>;
 };
+type Confirmations = { confirmSubmitted?: true; confirmOccurredAt?: true };
 export type ApplicationMutation =
-  | { action: "create"; jobId: string; type: "STARTED" | "SUBMITTED"; occurredAt?: string; resumeSnapshot?: { id: string; label: string; store: "BROWSER_LOCAL" }; applicationContext: ApplicationContextInput }
-  | { action: "event"; applicationId: string; event: EventValue | { type: "CORRECTION"; referencesEventId: string; reason: string; replacement: EventValue } | { type: "RETRACTION"; referencesEventId: string; reason: string } | { type: "RESUME_SNAPSHOT_LINKED"; snapshot: { id: string; label: string; store: "BROWSER_LOCAL" } } };
+  | ({ action: "create"; jobId: string; type: "STARTED" | "SUBMITTED"; occurredAt?: string; resumeSnapshot?: { id: string; label: string; store: "BROWSER_LOCAL" }; applicationContext: ApplicationContextInput } & Confirmations)
+  | ({ action: "event"; applicationId: string; event: EventValue | { type: "CORRECTION"; referencesEventId: string; reason: string; replacement: EventValue } | { type: "RETRACTION"; referencesEventId: string; reason: string } | { type: "RESUME_SNAPSHOT_LINKED"; snapshot: { id: string; label: string; store: "BROWSER_LOCAL" } } | { type: "FOLLOW_UP_PLANNED"; dueAt: string; note?: string } | { type: "FOLLOW_UP_DONE"; occurredAt?: string; followUpEventId?: string; note?: string } } & Confirmations);
 
 const button = "rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800";
 const statuses: ApplicationStatus[] = ["ACKNOWLEDGED", "INTERVIEWING", "REJECTED", "WITHDRAWN", "OFFER", "ACCEPTED", "DECLINED"];
@@ -26,6 +27,30 @@ function valueFor(choice: EventChoice, occurredAt: string): EventValue {
     : { type: "STATUS_RECORDED", status: choice, occurredAt: date };
 }
 
+/** Explicit submission confirmations; SUBMITTED is never inferred from import, tailoring, or export. */
+export function SubmissionConfirmation({ submitted, occurredAt, confirmed, timeConfirmed, onConfirmed, onTimeConfirmed }: {
+  submitted: boolean; occurredAt: string; confirmed: boolean; timeConfirmed: boolean;
+  onConfirmed: (value: boolean) => void; onTimeConfirmed: (value: boolean) => void;
+}) {
+  if (!submitted) return null;
+  return <div className="basis-full space-y-1">
+    <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={(event) => onConfirmed(event.target.checked)} />
+      <span>I confirm I actually submitted this application to the employer.</span></label>
+    {occurredAt
+      ? <label className="flex items-start gap-2"><input type="checkbox" checked={timeConfirmed} onChange={(event) => onTimeConfirmed(event.target.checked)} />
+        <span>I confirm the submission date and time entered above ({new Date(occurredAt).toLocaleString()}).</span></label>
+      : <p className="text-neutral-600 dark:text-neutral-400">No submission time entered; it will be stored as unknown (the record time is kept separately).</p>}
+  </div>;
+}
+
+function submissionReady(submitted: boolean, occurredAt: string, confirmed: boolean, timeConfirmed: boolean) {
+  return !submitted || (confirmed && (!occurredAt || timeConfirmed));
+}
+
+function confirmationsFor(submitted: boolean, occurredAt: string): Confirmations {
+  return submitted ? { confirmSubmitted: true, ...(occurredAt ? { confirmOccurredAt: true } : {}) } : {};
+}
+
 export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotError, classificationOptions, onMutation }: {
   job: DiscoveryJob; snapshots: SnapshotOption[]; snapshotsLoaded: boolean; snapshotError: string; classificationOptions?: ClassificationOptions;
   onMutation: (mutation: ApplicationMutation) => Promise<void>;
@@ -33,6 +58,8 @@ export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotErr
   const jobId = job.id;
   const [type, setType] = useState<"STARTED" | "SUBMITTED">("STARTED");
   const [occurredAt, setOccurredAt] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [timeConfirmed, setTimeConfirmed] = useState(false);
   const [snapshotId, setSnapshotId] = useState("");
   const [roleFamilyId, setRoleFamilyId] = useState("");
   const [careerLane, setCareerLane] = useState("");
@@ -58,8 +85,10 @@ export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotErr
     try {
       const snapshot = snapshots.find((item) => item.id === snapshotId);
       if (snapshotId && !snapshot) throw new Error("The selected résumé snapshot is unavailable.");
+      if (!submissionReady(type === "SUBMITTED", occurredAt, confirmed, timeConfirmed)) throw new Error("Confirm the submission before recording it.");
       await onMutation({
         action: "create", jobId, type, occurredAt: occurredAt ? new Date(occurredAt).toISOString() : undefined,
+        ...confirmationsFor(type === "SUBMITTED", occurredAt),
         resumeSnapshot: snapshot ? { ...snapshot, store: "BROWSER_LOCAL" } : undefined,
         applicationContext: {
           classification: {
@@ -75,6 +104,8 @@ export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotErr
         },
       });
       setOccurredAt("");
+      setConfirmed(false);
+      setTimeConfirmed(false);
       setSnapshotId("");
       setRoleFamilyId("");
       setCareerLane("");
@@ -104,10 +135,10 @@ export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotErr
       </details>}
     </section>
     <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => void submit(event)}>
-      <label>Application event{" "}<select className={button} value={type} onChange={(event) => setType(event.target.value as "STARTED" | "SUBMITTED")}>
+      <label>Application event{" "}<select className={button} value={type} onChange={(event) => { setType(event.target.value as "STARTED" | "SUBMITTED"); setConfirmed(false); setTimeConfirmed(false); }}>
         <option value="STARTED">Started</option><option value="SUBMITTED">Submitted</option>
       </select></label>
-      <label>When it happened (optional){" "}<input className={button} type="datetime-local" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} /></label>
+      <label>When it happened (optional){" "}<input className={button} type="datetime-local" value={occurredAt} onChange={(event) => { setOccurredAt(event.target.value); setTimeConfirmed(false); }} /></label>
       <label>Résumé snapshot (optional){" "}<select className={button} value={snapshotId} onChange={(event) => setSnapshotId(event.target.value)} disabled={Boolean(snapshotError)}>
         <option value="">None selected</option>{snapshots.map((snapshot) => <option value={snapshot.id} key={snapshot.id}>{snapshot.label}</option>)}
       </select></label>
@@ -141,9 +172,10 @@ export function RecordApplication({ job, snapshots, snapshotsLoaded, snapshotErr
           </label>;
         })}</div>
       </details>}
-      <button className={button} disabled={busy}>Record attempt</button>
+      <SubmissionConfirmation submitted={type === "SUBMITTED"} occurredAt={occurredAt} confirmed={confirmed} timeConfirmed={timeConfirmed} onConfirmed={setConfirmed} onTimeConfirmed={setTimeConfirmed} />
+      <button className={button} disabled={busy || !submissionReady(type === "SUBMITTED", occurredAt, confirmed, timeConfirmed)}>Record attempt</button>
     </form>
-    <p>Classification is manually selected; blank fields remain unknown. Recording confirms the selected job; it does not submit an application. Classification and assessment are captured as an immutable snapshot.</p>
+    <p>Classification is manually selected; blank fields remain unknown. Recording does not submit anything to the employer; choose Submitted only after you have actually applied. Classification and assessment are captured as an immutable snapshot.</p>
     {snapshotError && <p role="alert">Résumé snapshots unavailable: {snapshotError}</p>}
     {error && <p role="alert">{error}</p>}
   </details>;
@@ -181,14 +213,16 @@ export function ApplicationHistory({ applications, snapshots, snapshotError, onM
       {(application.opening.sourceKind === "pasted" || application.opening.sourceKind === "url") && <details className="mt-2"><summary>Application-time job description</summary><p className="mt-2 whitespace-pre-wrap break-words">{application.opening.description}</p></details>}
       {snapshot && <p>Résumé snapshot: {snapshot.label} ({snapshot.id}) · {snapshotError ? "resolution unavailable" : snapshots.some((item) => item.id === snapshot.id) ? "available in this browser" : "unresolved in this browser"}</p>}
       {application.applicationContext ? <ApplicationContextSummary context={application.applicationContext} /> : <p>Application-time classification and assessment not captured.</p>}
+      <FollowUps application={application} onMutation={onMutation} />
       <details className="mt-2"><summary>Event history ({application.events.length})</summary>
         <ul>{application.events.map((event) => {
           const value = effectiveEvent(event);
           const isActive = active.some((item) => item.id === event.id);
+          const statusEvent = !["RETRACTION", "RESUME_SNAPSHOT_LINKED", "FOLLOW_UP_PLANNED", "FOLLOW_UP_DONE"].includes(event.type);
           return <li className="mt-2 border-t border-neutral-200 pt-2 dark:border-neutral-700" key={event.id}>
-            <p>{event.type}{value?.type === "STATUS_RECORDED" ? ` · ${value.status}` : value && event.type === "CORRECTION" ? ` · ${value.type}` : ""}{event.type === "RESUME_SNAPSHOT_LINKED" ? ` · ${event.snapshot.label} (${event.snapshot.id})` : ""} · Recorded: {event.recordedAt} · Occurred: {value?.occurredAt ?? "unknown"}</p>
+            <p>{event.type}{value?.type === "STATUS_RECORDED" ? ` · ${value.status}` : value && event.type === "CORRECTION" ? ` · ${value.type}` : ""}{event.type === "RESUME_SNAPSHOT_LINKED" ? ` · ${event.snapshot.label} (${event.snapshot.id})` : ""}{event.type === "FOLLOW_UP_PLANNED" ? ` · Due: ${event.dueAt}` : ""}{(event.type === "FOLLOW_UP_PLANNED" || event.type === "FOLLOW_UP_DONE") && event.note ? ` · ${event.note}` : ""} · Recorded: {event.recordedAt}{event.type === "FOLLOW_UP_PLANNED" ? "" : ` · Occurred: ${(event.type === "FOLLOW_UP_DONE" ? event.occurredAt : value?.occurredAt) ?? "unknown"}`}</p>
             {(event.type === "CORRECTION" || event.type === "RETRACTION") && <p>References: {event.referencesEventId} · {event.reason}</p>}
-            {!isActive && event.type !== "RETRACTION" && event.type !== "RESUME_SNAPSHOT_LINKED" && <p>Corrected or retracted</p>}
+            {!isActive && statusEvent && <p>Corrected or retracted</p>}
             {isActive && <EventForm applicationId={application.id} onMutation={onMutation} targetEventId={event.id} />}
           </li>;
         })}</ul>
@@ -218,26 +252,69 @@ function ApplicationContextSummary({ context }: { context: NonNullable<Applicati
   </details>;
 }
 
+function FollowUps({ application, onMutation }: { application: Application; onMutation: (mutation: ApplicationMutation) => Promise<void> }) {
+  const [dueAt, setDueAt] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const pending = pendingFollowUps(application, new Date());
+  async function run(event: Extract<ApplicationMutation, { action: "event" }>["event"]) {
+    setError("");
+    setBusy(true);
+    try {
+      await onMutation({ action: "event", applicationId: application.id, event });
+      setDueAt("");
+      setNote("");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Unable to record the follow-up.");
+    } finally { setBusy(false); }
+  }
+  return <section aria-label={`Follow-ups for ${application.id}`} className="mt-2">
+    {pending.length > 0 && <ul>{pending.map((item) => <li key={item.eventId} className="flex flex-wrap items-center gap-2">
+      <span>{item.due ? "Follow-up due" : "Follow-up planned"}: {new Date(item.dueAt).toLocaleString()}{item.note ? ` · ${item.note}` : ""}</span>
+      <button type="button" className={button} disabled={busy} onClick={() => void run({ type: "FOLLOW_UP_DONE", followUpEventId: item.eventId, occurredAt: new Date().toISOString() })}>Mark follow-up done</button>
+    </li>)}</ul>}
+    <details className="mt-1"><summary>Plan a follow-up</summary>
+      <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (dueAt) void run({ type: "FOLLOW_UP_PLANNED", dueAt: new Date(dueAt).toISOString(), ...(note.trim() ? { note: note.trim() } : {}) });
+      }}>
+        <label>Follow up on{" "}<input className={button} type="datetime-local" required value={dueAt} onChange={(event) => setDueAt(event.target.value)} /></label>
+        <label>Note (optional){" "}<input className={button} maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+        <button className={button} disabled={busy || !dueAt}>Save follow-up</button>
+      </form>
+    </details>
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+
 function EventForm({ applicationId, targetEventId, onMutation }: {
   applicationId: string; targetEventId?: string; onMutation: (mutation: ApplicationMutation) => Promise<void>;
 }) {
-  const [choice, setChoice] = useState<EventChoice>("SUBMITTED");
+  const [choice, setChoice] = useState<EventChoice | "">("");
   const [occurredAt, setOccurredAt] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [timeConfirmed, setTimeConfirmed] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const submitted = choice === "SUBMITTED";
   async function save(retract: boolean) {
     setError("");
     setBusy(true);
     try {
+      if (!retract && !choice) throw new Error("Choose an event to record.");
+      if (!retract && !submissionReady(submitted, occurredAt, confirmed, timeConfirmed)) throw new Error("Confirm the submission before recording it.");
       const event: Extract<ApplicationMutation, { action: "event" }>["event"] = targetEventId
-        ? retract
+        ? retract || !choice
           ? { type: "RETRACTION", referencesEventId: targetEventId, reason }
           : { type: "CORRECTION", referencesEventId: targetEventId, reason, replacement: valueFor(choice, occurredAt) }
-        : valueFor(choice, occurredAt);
-      await onMutation({ action: "event", applicationId, event });
+        : valueFor(choice as EventChoice, occurredAt);
+      await onMutation({ action: "event", applicationId, event, ...(retract ? {} : confirmationsFor(submitted, occurredAt)) });
       setReason("");
       setOccurredAt("");
+      setConfirmed(false);
+      setTimeConfirmed(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Unable to record the event.");
     } finally { setBusy(false); }
@@ -245,13 +322,15 @@ function EventForm({ applicationId, targetEventId, onMutation }: {
   return <details className="mt-2">
     <summary>{targetEventId ? "Correct or retract event" : "Record application status"}</summary>
     <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void save(false); }}>
-      <label>{targetEventId ? "Correction" : "New event"}{" "}<select className={button} value={choice} onChange={(event) => setChoice(event.target.value as EventChoice)}>
+      <label>{targetEventId ? "Correction" : "New event"}{" "}<select className={button} value={choice} onChange={(event) => { setChoice(event.target.value as EventChoice | ""); setConfirmed(false); setTimeConfirmed(false); }}>
+        <option value="">Choose…</option>
         <option value="STARTED">Started</option><option value="SUBMITTED">Submitted</option>
-        {statuses.map((status) => <option key={status} value={status}>{status}</option>)}
+        <optgroup label="Employer response / outcome">{statuses.map((status) => <option key={status} value={status}>{status}</option>)}</optgroup>
       </select></label>
-      <label>When it happened (optional){" "}<input className={button} type="datetime-local" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} /></label>
+      <label>When it happened (optional){" "}<input className={button} type="datetime-local" value={occurredAt} onChange={(event) => { setOccurredAt(event.target.value); setTimeConfirmed(false); }} /></label>
       {targetEventId && <label>Reason{" "}<input className={button} required maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></label>}
-      <button className={button} disabled={busy}>{targetEventId ? "Save correction" : "Save event"}</button>
+      <SubmissionConfirmation submitted={submitted} occurredAt={occurredAt} confirmed={confirmed} timeConfirmed={timeConfirmed} onConfirmed={setConfirmed} onTimeConfirmed={setTimeConfirmed} />
+      <button className={button} disabled={busy || !choice || !submissionReady(submitted, occurredAt, confirmed, timeConfirmed)}>{targetEventId ? "Save correction" : "Save event"}</button>
       {targetEventId && <button className={button} type="button" disabled={busy || !reason.trim()} onClick={() => void save(true)}>Retract event</button>}
     </form>
     {error && <p role="alert">{error}</p>}

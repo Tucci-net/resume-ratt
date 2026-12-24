@@ -1,4 +1,4 @@
-const DEVELOPMENT_SEED_PROFILE_ID = "profile-tanner";
+const DEVELOPMENT_SEED_PROFILE_ID = "profile-example";
 
 export function getDefaultCareerProfileId(): string | null {
   const configuredProfileId = process.env.CAREER_PROFILE_ID?.trim();

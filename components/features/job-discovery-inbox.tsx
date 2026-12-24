@@ -17,6 +17,9 @@ import { ApplicationHistory, RecordApplication } from "./application-history";
 import type { ApplicationMutation, SnapshotOption } from "./application-history";
 import { PastedJobForm } from "./pasted-job-form";
 import { UrlImportForm } from "./url-import-form";
+import { ResearchHandoffForm } from "./research-handoff-form";
+import { DailyReview } from "./daily-review";
+import type { JobResearchSummary } from "@/lib/research-handoff/model";
 import { applicationEntry, defaultInboxFilters, filterInbox, opportunityEntry } from "@/lib/job-discovery/inbox";
 import type { InboxFilters } from "@/lib/job-discovery/inbox";
 
@@ -56,6 +59,10 @@ const responseSchema = z.object({
     sightings: z.array(sightingSchema).min(1),
   })),
   applications: z.array(ApplicationSchema).optional(),
+  research: z.record(z.object({
+    count: z.number(), latestReceivedAt: z.string(),
+    nextAction: z.string().optional(), followUpDate: z.string().optional(), recommendation: z.string().optional(),
+  })).optional(),
   applicationHistoryError: z.string().optional(),
   discoveryRoleFamilies: z.array(z.object({
     id: z.string(), label: z.string(), terms: z.array(z.string()),
@@ -70,8 +77,8 @@ const responseSchema = z.object({
   }).optional(),
 });
 type Inbox = z.infer<typeof responseSchema>;
-type Tab = "new" | "all" | "saved" | "dismissed" | "possibly-closed" | "applied";
-const tabs: Tab[] = ["new", "all", "saved", "dismissed", "possibly-closed", "applied"];
+type Tab = "today" | "new" | "all" | "saved" | "dismissed" | "possibly-closed" | "applied";
+const tabs: Tab[] = ["today", "new", "all", "saved", "dismissed", "possibly-closed", "applied"];
 const button = "rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800";
 
 export function JobDiscoveryInbox() {
@@ -135,7 +142,7 @@ export function JobDiscoveryInbox() {
     return state?.lastSuccessfulAt && !state.error;
   });
   const opportunities = useMemo(() => (inbox?.opportunities ?? []).filter(({ sightings, applicationReview }) => {
-    if (tab === "applied") return false;
+    if (tab === "applied" || tab === "today") return false;
     if (tab === "all") return true;
     if (tab === "new" && !showApplied && applicationReview?.visibility === "SUPPRESSED") return false;
     return sightings.some(({ job, match }) => {
@@ -257,6 +264,7 @@ export function JobDiscoveryInbox() {
     {inbox?.applicationHistoryError && <p role="alert" className="mt-4 text-sm">{inbox.applicationHistoryError}</p>}
     <UrlImportForm onSaved={() => { changeTab("new"); void request("GET"); }} />
     <PastedJobForm onSaved={() => { changeTab("new"); void request("GET"); }} />
+    <ResearchHandoffForm onSaved={() => { void request("GET"); }} />
     <div className="my-6 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       <p>Last successful source refresh: {successfulDates.length ? new Date(successfulDates[successfulDates.length - 1]!).toLocaleString() : "Never"}</p>
       <p className="mt-1">{enabled.length} enabled · {healthy.length} healthy · {failed.length} failed · {enabled.length - healthy.length - failed.length} not yet scanned</p>
@@ -287,7 +295,7 @@ export function JobDiscoveryInbox() {
     </div>
     <nav aria-label="Job status" className="mb-5 flex flex-wrap gap-2">
       {tabs.map((item) => <button key={item} type="button" className={button} aria-pressed={tab === item} onClick={() => changeTab(item)}>
-        {item === "possibly-closed" ? "Possibly Closed" : item === "all" ? "All jobs" : item[0]?.toUpperCase() + item.slice(1)}
+        {item === "possibly-closed" ? "Possibly Closed" : item === "all" ? "All jobs" : item === "today" ? "Today" : item[0]?.toUpperCase() + item.slice(1)}
       </button>)}
     </nav>
     {tab === "new" && <label className="mb-4 block text-sm"><input type="checkbox" checked={showApplied} onChange={(event) => { setShowApplied(event.target.checked); setPage(1); }} /> Show previously applied opportunities</label>}
@@ -332,13 +340,16 @@ export function JobDiscoveryInbox() {
       <label className="mt-3 block"><input type="checkbox" checked={filters.includeUnknown} onChange={(event) => changeFilters({ includeUnknown: event.target.checked })} /> Include unknown metadata when filtering</label>
       <p className="mt-2 text-neutral-600 dark:text-neutral-400">Role families use recorded application classifications or taxonomy title matches, not inferred qualifications. Application status uses exact identity matches only. Filtering and pages apply to stored results, not provider searches.</p>
     </section>
-    {inbox && <div className="mb-4 flex flex-wrap items-center gap-3 text-sm" aria-label="Inbox pagination">
+    {inbox && tab !== "today" && <div className="mb-4 flex flex-wrap items-center gap-3 text-sm" aria-label="Inbox pagination">
       <p aria-live="polite">{results.total ? `Showing ${(results.page - 1) * pageSize + 1}–${Math.min(results.page * pageSize, results.total)} of ${results.total}` : "0 results"} {tab === "applied" ? "application attempts" : "opportunities"} · Page {results.page} of {results.pages}</p>
       <button className={button} type="button" disabled={results.page <= 1} onClick={() => setPage(results.page - 1)}>Previous page</button>
       <button className={button} type="button" disabled={results.page >= results.pages} onClick={() => setPage(results.page + 1)}>Next page</button>
     </div>}
+    {tab === "today" && (inbox ? <DailyReview opportunities={inbox.opportunities} applications={inbox.applications ?? []} research={inbox.research ?? {}}
+      onOpenJob={(title) => { setTab("all"); setFilters({ ...defaultInboxFilters, search: title }); setPage(1); }}
+      onOpenApplications={(title) => { setTab("applied"); setFilters({ ...defaultInboxFilters, search: title }); setPage(1); }} /> : <p className="text-sm text-neutral-500">Loading…</p>)}
     {tab === "applied" && (inbox?.applicationHistoryError ? <p>{inbox.applicationHistoryError}</p> : <ApplicationHistory applications={applicationResults.items.map(({ item }) => item)} uncertainApplicationIds={applicationResults.items.filter(({ uncertain }) => uncertain).map(({ item }) => item.id)} emptyMessage={inbox?.applications?.length ? "No application attempts match this view." : undefined} snapshots={snapshots} snapshotError={snapshotError} onMutation={mutateApplication} />)}
-    {tab !== "applied" &&
+    {tab !== "applied" && tab !== "today" &&
     <div className="space-y-4">
       {jobResults.total === 0 && <p className="text-sm text-neutral-500">{inbox ? "No jobs in this view." : "Loading jobs…"}</p>}
       {jobResults.items.map(({ item: opportunity, uncertain }) => <article key={opportunity.id} className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
@@ -362,6 +373,7 @@ export function JobDiscoveryInbox() {
         <p className="break-all text-sm font-medium">{job.sourceKind === "pasted" ? `Source: Pasted by you · Job ID: ${job.id}` : job.sourceKind === "url" ? `Source: Imported from Greenhouse URL · Job ID: ${job.id}` : `Source: ${job.sourceId} (${job.providerId}) · Job ID: ${job.sourceJobId}`} · Status: {job.status}</p>
         {job.sourceKind === "pasted" && job.userProvidedUrl && <p className="text-sm break-all">Posting URL you entered (unverified; not fetched): <a className="underline" href={job.userProvidedUrl.url} target="_blank" rel="noopener noreferrer">{job.userProvidedUrl.url}</a></p>}
         {job.sourceKind === "url" && <UrlImportProvenance job={job} />}
+        {inbox?.research?.[job.id] && <ResearchSummary summary={inbox.research[job.id]!} />}
         {job.employerId && <p className="text-sm">Employer ID: {job.employerId}</p>}
         {job.requisitionId && <p className="text-sm">Requisition ID: {job.requisitionId}{job.requisitionEvidence ? ` · Issuer: ${job.requisitionEvidence.namespace} · Field: ${job.requisitionEvidence.sourceField} · Observed: ${job.requisitionEvidence.observedAt}` : " (unscoped historical evidence)"}</p>}
         {job.requisitionEvidence && <p className="text-sm break-all">Raw requisition: {job.requisitionEvidence.rawValue} · <a className="underline" href={job.requisitionEvidence.sourceUrl} target="_blank" rel="noopener noreferrer">Source</a></p>}
@@ -376,7 +388,7 @@ export function JobDiscoveryInbox() {
           <p>Seniority fit: {match.seniority_fit}</p>
           <p>Location fit: {({
             PREFERRED: "Preferred location",
-            NEARBY: "Nearby Portland area",
+            NEARBY: "Nearby (commuting area)",
             REMOTE_REVIEW: "Remote eligibility needs review",
             NONLOCAL_REVIEW: "Nonlocal; not suitable if relocation is required. Review remote eligibility.",
             UNKNOWN: "Unknown; needs review",
@@ -418,6 +430,13 @@ export function JobDiscoveryInbox() {
     </div>}
     {verificationModal && <RecordVerificationModal key={`${verificationModal.job.id}-${verificationModal.correctsEventId ?? "new"}`} job={verificationModal.job} correctsEventId={verificationModal.correctsEventId} isOpen onClose={() => setVerificationModal(null)} onSubmit={handleRecordVerification} />}
   </main>;
+}
+
+function ResearchSummary({ summary }: { summary: JobResearchSummary }) {
+  return <p className="text-sm">Research attached ({summary.count}; assistant-generated, unverified) · Latest {summary.latestReceivedAt}
+    {summary.recommendation ? ` · Assistant recommendation: ${summary.recommendation}` : ""}
+    {summary.nextAction ? ` · Next action: ${summary.nextAction}` : ""}
+    {summary.followUpDate ? ` · Follow up: ${summary.followUpDate}` : ""}</p>;
 }
 
 function UrlImportProvenance({ job }: { job: UrlImportedJob }) {

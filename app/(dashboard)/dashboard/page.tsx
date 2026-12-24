@@ -16,7 +16,7 @@ export default async function DashboardPage() {
         <p className="mt-4 leading-7 text-neutral-600 dark:text-neutral-400">
           Set the <code>CAREER_PROFILE_ID</code> environment variable to a
           profile ID in the configured Markdown profile repository. In local
-          development, the Tanner seed profile is selected automatically.
+          development, the synthetic example profile is selected automatically.
         </p>
       </main>
     );

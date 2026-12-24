@@ -8,15 +8,22 @@ live preview and browser-based printing.
 1. Install Node.js and pnpm; this setup was verified with Node.js 26.13.1 and
    pnpm 11.13.1. From the repository root, run `pnpm install` if dependencies
    are not already installed.
-2. In PowerShell, from the repository root, select your local profile
-   and start the development server:
+2. Keep your real profile, search preferences, job sources and local stores
+   outside this public repository (see
+   [Privacy and private workspace](./docs/privacy-and-workspace.md)). Point
+   the app at them once in `.env.local`, which Git ignores:
 
-   ```powershell
-   $profileId = 'profile-name'
-   $env:CAREER_PROFILE_ID = $profileId
-   $env:JOB_DISCOVERY_SOURCES_FILE = "profiles\$profileId-job-sources.yaml"
-   pnpm dev
+   ```dotenv
+   CAREER_PROFILE_ID=profile-name
+   CAREER_PROFILE_DIRECTORY=C:/Users/<user>/resume-ratt-private/workspace/profiles
+   JOB_DISCOVERY_SOURCES_FILE=C:/Users/<user>/resume-ratt-private/workspace/profiles/profile-name-job-sources.yaml
+   JOB_DISCOVERY_DIRECTORY=C:/Users/<user>/resume-ratt-private/workspace/data
    ```
+
+   Then, from the repository root, run `pnpm dev`. Without this configuration
+   the app uses the synthetic `profiles/profile-example.md` in development.
+   Run `pnpm privacy:install-hook` once per clone to enable the pre-commit
+   privacy check.
 3. Open [Job Discovery](http://localhost:3000/job-discovery). If port 3000 is
    occupied, use the local URL printed in the terminal. Click **Refresh Jobs**
    to contact the enabled board; the inbox may initially be empty.
@@ -57,25 +64,23 @@ validation; final acceptance remains pending.
 <summary>Phase 0 — Foundation (completed milestones; 0B-1 history unresolved)</summary>
 
 - [x] **0A Alpha** — Resume editor proof of concept
-  - Related history: [`e8d8dba`](https://github.com/tucci-net/resume-ratt/commit/e8d8dba),
-    the initial release; its commit message does not identify it as 0A.
+  - Related history: the initial release; its commit message does not
+    identify it as 0A.
 - [x] **0B Bravo** — Career Library and canonical records
-  - Related history: [`145bb8f`](https://github.com/tucci-net/resume-ratt/commit/145bb8f),
-    the Markdown database overhaul; its commit message does not identify it as 0B.
+  - Related history: the Markdown database overhaul; its commit message does
+    not identify it as 0B.
   - **0B-1** — Historical subphase retained in the hierarchy. Its title,
     scope, completion status, and commit mapping are unresolved in the
     available history.
 - [x] **0C Charlie** — Import workflow, reconciliation, architecture cleanup
   - The exact phase-to-commit mapping is unresolved.
 - [x] **0D Delta** — Lifecycle hardening, submitted snapshots, E2E validation
-  - Commit: [`ba7229e`](https://github.com/tucci-net/resume-ratt/commit/ba7229e),
-    explicitly labeled Phase 0D.
+  - Commit explicitly labeled Phase 0D.
 - [x] **0E Echo** — Full Resume Lifecycle implementation, Clean PDF Rendering
-  - Commit: [`cdc6820`](https://github.com/tucci-net/resume-ratt/commit/cdc6820),
-    explicitly labeled 0E Echo.
+  - Commit explicitly labeled 0E Echo.
 
-**Historical ambiguity:** [`f1e37e8`](https://github.com/tucci-net/resume-ratt/commit/f1e37e8)
-is titled “Phase 0.2 beta” and describes data-architecture and import work.
+**Historical ambiguity:** the commit titled “Phase 0.2 beta” describes
+data-architecture and import work.
 The available history does not establish whether it maps to 0B-1 or 0C, so
 it is not assigned to either milestone.
 
@@ -85,47 +90,29 @@ it is not assigned to either milestone.
 <summary>Phase 1 — Evidence & Portability (original milestones complete; 1D-4 follow-up awaiting acceptance)</summary>
 
 - [x] **1A Alpha** — Evidence records, provenance, verification states
-  - Commits: [`41fd238`](https://github.com/tucci-net/resume-ratt/commit/41fd238),
-    [`79f74e6`](https://github.com/tucci-net/resume-ratt/commit/79f74e6), and
-    [`8ee613a`](https://github.com/tucci-net/resume-ratt/commit/8ee613a).
+  - Three commits labeled 1A.
 - [x] **1B Bravo** — Approved wording variants and artifact references
-  - Commits: [`ddffb3b`](https://github.com/tucci-net/resume-ratt/commit/ddffb3b),
-    [`d05e15f`](https://github.com/tucci-net/resume-ratt/commit/d05e15f), and
-    [`49fc93a`](https://github.com/tucci-net/resume-ratt/commit/49fc93a).
+  - Three commits labeled 1B.
 - [x] **1C Charlie** — Export contracts and local workspace backup
-  - Related, non-phase-labeled commit:
-    [`39fa3ed`](https://github.com/tucci-net/resume-ratt/commit/39fa3ed),
-    which adds local workspace backup export contracts.
-  - Commits explicitly labeled 1C or 1C-2 through 1C-8:
-    [`4f592d6`](https://github.com/tucci-net/resume-ratt/commit/4f592d6),
-    [`2ddd532`](https://github.com/tucci-net/resume-ratt/commit/2ddd532),
-    [`336c413`](https://github.com/tucci-net/resume-ratt/commit/336c413),
-    [`6fda329`](https://github.com/tucci-net/resume-ratt/commit/6fda329),
-    [`9709cf0`](https://github.com/tucci-net/resume-ratt/commit/9709cf0),
-    [`b17e880`](https://github.com/tucci-net/resume-ratt/commit/b17e880),
-    [`382d46c`](https://github.com/tucci-net/resume-ratt/commit/382d46c), and
-    [`1d0e970`](https://github.com/tucci-net/resume-ratt/commit/1d0e970).
-  - [`1af818b`](https://github.com/tucci-net/resume-ratt/commit/1af818b) is
-    titled “IC-9 Dogfood Testing and revalidating”; its exact mapping to 1C-9
-    is unresolved.
+  - A related, non-phase-labeled commit adds local workspace backup export
+    contracts.
+  - Eight commits are explicitly labeled 1C or 1C-2 through 1C-8.
+  - The commit titled “IC-9 Dogfood Testing and revalidating” has an
+    unresolved mapping to 1C-9.
 - [x] **1D Delta** — Round-trip and evidence/export hardening
-  - Foundation commit:
-    [`af64e9e`](https://github.com/tucci-net/resume-ratt/commit/af64e9e).
-  - Related restore commit:
-    [`c8b3210`](https://github.com/tucci-net/resume-ratt/commit/c8b3210),
-    which adds validated merge-only workspace restore.
-  - [x] **1D-1** — Commit titled “Dogfood test inst”
-    ([`f04bb8f`](https://github.com/tucci-net/resume-ratt/commit/f04bb8f));
-    the recorded title is incomplete.
-  - [x] **1D-2** — Commit titled “Established auth and security strut/ plans”
-    ([`f828d09`](https://github.com/tucci-net/resume-ratt/commit/f828d09)).
-  - [x] **1D-3** — Responsive baseline and accessibility hardening
-    ([`810e33c`](https://github.com/tucci-net/resume-ratt/commit/810e33c));
-    regression coverage
-    ([`d0b0dc8`](https://github.com/tucci-net/resume-ratt/commit/d0b0dc8)).
-  - [ ] **1D-4 additive follow-up** — Selected-job tailoring; committed in
-    [`7baaf69`](https://github.com/tucci-net/resume-ratt/commit/7baaf69), with
+  - A foundation commit, plus a related commit that adds validated merge-only
+    workspace restore.
+  - [x] **1D-1** — Commit titled “Dogfood test inst”; the recorded title is
+    incomplete.
+  - [x] **1D-2** — Commit titled “Established auth and security strut/ plans”.
+  - [x] **1D-3** — Responsive baseline and accessibility hardening, with
+    regression coverage.
+  - [x] **1D-4 additive follow-up** — Selected-job tailoring; committed, with
     prior validation documented and final acceptance pending.
+
+Commit references are described by milestone and commit title rather than
+hash, because hashes are not stable across history maintenance. Use
+`git log --oneline --grep "<title>"` to locate them.
 
 See [Phase 1 acceptance criteria](./docs/phase-1-roadmap.md) for the current
 contracts, scope, and milestone validation requirements. The original Phase 1
@@ -137,11 +124,11 @@ acceptance criteria remain unchanged; 1D-4 is an additive follow-up.
 - [x] **2A Alpha** — Pasted job descriptions
 - [x] **2B Bravo** — Structured requirement extraction
 - [x] **2C Charlie** — URL ingestion and source provenance
-- [ ] **2D Delta** — Freshness, normalization, and ingestion hardening
+- [x] **2D Delta** — Freshness, normalization, and ingestion hardening
   (implemented, pending review; see [refresh safeguards](./docs/job-discovery-inbox.md#refresh-safeguards))
 
 ### Phase 3 — Matching
-- [ ] **3A Alpha** — Requirement-to-evidence matching
+- [x] **3A Alpha** — Requirement-to-evidence matching
   (implemented, pending review; see [job requirements](./docs/job-discovery-inbox.md#job-requirements))
 - [ ] **3B Bravo** — Direct, transferable, partial, and gap classification
 - [ ] **3C Charlie** — Explainable career/job fit scoring
@@ -237,8 +224,8 @@ acceptance criteria remain unchanged; 1D-4 is an additive follow-up.
   to show only resume content. Browser-generated print headers and footers may
   still depend on the user's print settings.
 - The Career Profile dashboard loads a validated Markdown/YAML profile by its
-  stable profile ID. Local development automatically selects the Tanner seed
-  profile from `profiles/profile-tanner.md`.
+  stable profile ID. Without `CAREER_PROFILE_ID`, local development selects
+  the synthetic example profile from `profiles/profile-example.md`.
 - Playwright uses a generated temporary directory and the synthetic fixture in
   `e2e/fixtures`; it never writes to the development seed profile.
 - Profile changes are staged, validated, and require explicit approval before
@@ -289,10 +276,12 @@ be used without signing in or configuring a database.
 ## Career profiles
 
 Set `CAREER_PROFILE_ID` to select a profile in the `profiles` directory.
-Without that setting, only local development defaults to `profile-tanner`;
-production shows a no-profile state instead of applying Tanner's profile to
-all users. `CAREER_PROFILE_DIRECTORY` can point the local Markdown repository
-at a different directory for isolated testing.
+Without that setting, only local development defaults to the synthetic
+`profile-example`; production shows a no-profile state instead of applying a
+development profile to all users. `CAREER_PROFILE_DIRECTORY` points the local
+Markdown repository at a different directory, such as your private workspace
+or an isolated test directory. Only `profile-example*` files are published in
+`profiles/`; real profiles are ignored by Git and blocked by the privacy check.
 
 All profile loads, updates, validation, and exports take a `profileId`.
 Profile updates use a content revision to reject stale writes. The dashboard
@@ -409,6 +398,23 @@ closed by source refreshes. Tailoring and application history use the exact
 imported job ID; application records keep the application-time description and
 import provenance. If retrieval fails, paste the description instead.
 
+Use **Import research handoff** to paste research produced by Copilot or any
+other assistant. The versioned `resume-ratt.research-handoff` JSON format
+(see [docs/research-handoff.md](docs/research-handoff.md)) may contain one or
+more opportunities; other text is kept for manual review. The preview matches
+each opportunity against existing jobs, earlier handoffs, and application
+history, flags possible duplicates without merging them, and saves nothing
+until you choose **Save reviewed research**. New opportunities become pasted
+jobs with an unverified URL; research attached to an existing job never
+changes that job. The original text is stored separately in
+`research-handoffs.json` and is always labeled assistant-generated and
+unverified. Importing research never creates or submits an application.
+
+The **Today** tab gathers opportunities awaiting review, saved opportunities
+not yet applied to, started applications, due follow-ups (planned application
+follow-ups or research follow-up dates), and submitted applications awaiting
+an employer response.
+
 The provider catalog describes provider types; `data/job-sources.yaml` is the
 separate list of employer boards to monitor. It starts empty. For example, to
 opt in to a Greenhouse board, add a source:
@@ -486,6 +492,12 @@ configuration can be changed outside the app and does not establish continuous
 monitoring. Consequently exact submissions without positive reappearance
 evidence have unknown coverage and are **not automatically suppressed**.
 Application history does not change fit assessment or blacklist employers.
+
+Recording a submission requires explicitly confirming that it was actually
+submitted; entering a past occurrence time requires a second confirmation of
+that time. The API rejects unconfirmed submissions. Follow-ups can be planned
+with a due date and marked done; they are separate events and do not change the
+application status.
 
 When recording an attempt, explicitly choose an existing browser-local résumé
 snapshot if desired. Only its ID, label and storage scope are linked; résumé
@@ -590,11 +602,15 @@ therefore below rated higher-Pull jobs in the same freshness and location group.
 These are review priorities, not proof that a job is application-ready: the
 system does not automatically verify the employer or application path, and a
 manual check records the user's observation of the URL they provide.
-Explicit exclusions still appear in the Dismissed view. Portland
-and known nearby cities are recognized for a Portland profile; other locations,
-multiple locations, and remote eligibility may need manual review. A job that
-requires relocation away from Portland is not a fit for a no-relocation
-preference; a nonlocal posting is not automatically proof of that requirement.
+Explicit exclusions still appear in the Dismissed view. Preferred locations
+and a commuting area are recognized; other locations, multiple locations, and
+remote eligibility may need manual review. The commuting area comes from
+`locationRules.nearbyLocations` in search preferences (a list of `city`,
+`region` and optional `countryCode`); when it is not set, a built-in metro
+table supplies defaults for a recognized preferred city (currently Portland,
+OR, including Vancouver/Camas/Washougal, WA). A job that requires relocation
+away from the preferred area is not a fit for a no-relocation preference; a
+nonlocal posting is not automatically proof of that requirement.
 Location detection is deliberately limited and does not calculate commute times.
 Employment type is shown when supplied by the source, otherwise unknown.
 
@@ -636,12 +652,20 @@ Remove-Item Env:\RESUME_RATT_E2E_DEVELOPMENT
 
 ### CI/CD history
 
-- [`e8d8dba`](https://github.com/tucci-net/resume-ratt/commit/e8d8dba) added
-  `.github/workflows/ci.yml`, which ran on pushes and pull requests to `main`
-  using Node.js 22 and executed frozen pnpm installation, lint, typecheck,
-  unit tests, and build.
-- [`a387fb5`](https://github.com/tucci-net/resume-ratt/commit/a387fb5) removed
-  that workflow. No replacement GitHub Actions workflow currently exists; CI
-  is not currently active in this repository.
-- The reachable Git history contains no merge commits; milestone references
-  above point to the verified commits in the linear history.
+- The initial release added `.github/workflows/ci.yml`, which ran on pushes
+  and pull requests to `main` using Node.js 22 and executed frozen pnpm
+  installation, lint, typecheck, unit tests, and build.
+- A later commit removed that workflow. No replacement GitHub Actions workflow
+  currently exists; CI is not currently active in this repository.
+- The reachable Git history contains no merge commits.
+
+### Privacy check
+
+```bash
+pnpm privacy:install-hook   # once per clone: enables .githooks/pre-commit
+pnpm privacy:check          # staged files (what the hook runs)
+pnpm privacy:check:tree     # all tracked and unignored files
+```
+
+The check reports paths, line numbers and categories only. See
+[Privacy and private workspace](./docs/privacy-and-workspace.md).

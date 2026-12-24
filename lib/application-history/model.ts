@@ -23,7 +23,11 @@ export const ApplicationEventSchema = z.discriminatedUnion("type", [
   z.object({ id: z.string().uuid(), type: z.literal("CORRECTION"), recordedAt: date, referencesEventId: z.string().uuid(), reason: z.string().trim().min(1).max(2000), replacement: EventValueSchema }),
   z.object({ id: z.string().uuid(), type: z.literal("RETRACTION"), recordedAt: date, referencesEventId: z.string().uuid(), reason: z.string().trim().min(1).max(2000) }),
   z.object({ id: z.string().uuid(), type: z.literal("RESUME_SNAPSHOT_LINKED"), recordedAt: date, snapshot: ResumeSnapshotLinkSchema }),
+  // Follow-up reminders are user-entered notes; they never change the derived application status.
+  z.object({ id: z.string().uuid(), type: z.literal("FOLLOW_UP_PLANNED"), recordedAt: date, dueAt: date, note: z.string().trim().min(1).max(2000).optional() }),
+  z.object({ id: z.string().uuid(), type: z.literal("FOLLOW_UP_DONE"), recordedAt: date, occurredAt: date.optional(), followUpEventId: z.string().uuid().optional(), note: z.string().trim().min(1).max(2000).optional() }),
 ]);
+const NON_STATUS_EVENT_TYPES = ["RETRACTION", "RESUME_SNAPSHOT_LINKED", "FOLLOW_UP_PLANNED", "FOLLOW_UP_DONE"];
 const openingSnapshotFields = z.object({
   sourceKind: z.enum(["provider", "pasted", "url"]).optional(),
   employerId: z.string().optional(),
@@ -151,12 +155,16 @@ export const ApplicationSchema = z.object({
     }
     if (event.type === "CORRECTION" || event.type === "RETRACTION") {
       if (!seen.has(event.referencesEventId) || superseded.has(event.referencesEventId) ||
-          ["RETRACTION", "RESUME_SNAPSHOT_LINKED"].includes(
+          NON_STATUS_EVENT_TYPES.includes(
             application.events.find((item) => item.id === event.referencesEventId)?.type ?? "",
           )) {
         context.addIssue({ code: z.ZodIssueCode.custom, path: ["events", index], message: "Invalid or superseded event reference." });
       }
       superseded.add(event.referencesEventId);
+    }
+    if (event.type === "FOLLOW_UP_DONE" && event.followUpEventId &&
+        application.events.find((item) => item.id === event.followUpEventId && seen.has(item.id))?.type !== "FOLLOW_UP_PLANNED") {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["events", index], message: "Follow-up completion must reference an earlier planned follow-up." });
     }
     seen.add(event.id);
   }
@@ -200,13 +208,13 @@ export function activeEvents(application: Application): ApplicationEvent[] {
     event.type === "CORRECTION" || event.type === "RETRACTION" ? [event.referencesEventId] : [],
   ));
   return application.events.filter((event) =>
-    event.type !== "RETRACTION" && event.type !== "RESUME_SNAPSHOT_LINKED" && !superseded.has(event.id),
+    !NON_STATUS_EVENT_TYPES.includes(event.type) && !superseded.has(event.id),
   );
 }
 
 export function effectiveEvent(event: ApplicationEvent): EventValue | null {
-  if (event.type === "RETRACTION") return null;
-  if (event.type === "RESUME_SNAPSHOT_LINKED") return null;
+  if (event.type === "RETRACTION" || event.type === "RESUME_SNAPSHOT_LINKED" ||
+      event.type === "FOLLOW_UP_PLANNED" || event.type === "FOLLOW_UP_DONE") return null;
   if (event.type === "CORRECTION") return event.replacement;
   if (event.type === "STATUS_RECORDED") return { type: event.type, status: event.status, occurredAt: event.occurredAt };
   return { type: event.type, occurredAt: event.occurredAt };
@@ -234,4 +242,15 @@ export function applicationState(application: Application) {
     }
   }
   return { status, submissions };
+}
+
+export type PendingFollowUp = { eventId: string; dueAt: string; note?: string; due: boolean };
+
+/** Planned follow-ups not yet marked done; `due` compares the planned time with `now`. */
+export function pendingFollowUps(application: Application, now: Date): PendingFollowUp[] {
+  const done = new Set(application.events.flatMap((event) =>
+    event.type === "FOLLOW_UP_DONE" && event.followUpEventId ? [event.followUpEventId] : []));
+  return application.events.flatMap((event) => event.type === "FOLLOW_UP_PLANNED" && !done.has(event.id)
+    ? [{ eventId: event.id, dueAt: event.dueAt, ...(event.note ? { note: event.note } : {}), due: Date.parse(event.dueAt) <= now.getTime() }]
+    : []).sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
 }

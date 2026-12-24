@@ -219,6 +219,8 @@ test("records an application and explicitly links a browser-local resume snapsho
   await page.getByRole("button", { name: "Saved", exact: true }).click();
   await page.getByText("Record application attempt").click();
   await page.getByLabel("Application event").selectOption("SUBMITTED");
+  await expect(page.getByRole("button", { name: "Record attempt" })).toBeDisabled();
+  await page.getByLabel("I confirm I actually submitted this application to the employer.").check();
   await page.getByLabel("Résumé snapshot (optional)").selectOption("snapshot-e2e");
   await page.getByLabel("Application role family").selectOption("systems-integration");
   await page.getByLabel("Application career lane").selectOption("bridge");

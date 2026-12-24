@@ -165,6 +165,7 @@ test("tailors a selected job with reviewed Career Library evidence and records i
   const snapshotSelect = page.getByLabel("Résumé snapshot (optional)");
   await expect(snapshotSelect).toHaveValue(snapshot.id);
   await page.getByLabel("Application event").selectOption("SUBMITTED");
+  await page.getByLabel("I confirm I actually submitted this application to the employer.").check();
   await page.getByRole("button", { name: "Record attempt" }).click();
   await expect(page.getByText("Application history: EXACT", { exact: false })).toBeVisible();
 
