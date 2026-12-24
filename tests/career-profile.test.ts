@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 describe("career profile format and repository", () => {
-  it("parses Jordan profile data and round-trips the Markdown source", async () => {
+  it("parses the synthetic example profile and round-trips the Markdown source", async () => {
     const markdown = await readFile(
       path.join(process.cwd(), "profiles", "profile-example.md"),
       "utf8",
@@ -28,10 +28,10 @@ describe("career profile format and repository", () => {
     const profile = parseCareerProfileMarkdown(markdown);
 
     expect(profile.profileId).toBe("profile-example");
-    expect(profile.targetIdentity).toBe("Full-Stack Systems Engineer");
+    expect(profile.targetIdentity).toBe("Systems Engineer");
     expect(profile.locations.homeBase.postalCode).toBe("97204");
     expect(profile.skills.primary).toContain("Systems Integration");
-    expect(profile.professionalDirection).toContain("continued operation");
+    expect(profile.professionalDirection).toContain("Synthetic example profile");
     expect(parseCareerProfileMarkdown(serializeCareerProfileMarkdown(profile))).toEqual(profile);
   });
 

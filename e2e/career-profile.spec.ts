@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const PROFILE_ID = "synthetic-e2e-user";
 
-test("uses an isolated synthetic non-Jordan profile", async ({ page }) => {
+test("uses an isolated synthetic profile instead of the development default", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Alex Morgan" })).toBeVisible();
   await expect(page.locator("body")).not.toContainText("Jordan Example");

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Resume Ratt privacy guard: blocks staged private workspace data. See docs/privacy-and-workspace.md.
+exec node --no-warnings scripts/privacy-check.ts

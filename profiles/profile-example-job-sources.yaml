@@ -1,0 +1,12 @@
+# Synthetic example job sources. Copy this file into your private workspace,
+# point JOB_DISCOVERY_SOURCES_FILE at the copy, and enable real public boards there.
+schemaVersion: 1
+sources:
+  - id: example-greenhouse
+    companyName: Example Organization
+    providerId: greenhouse
+    boardId: example
+    careersUrl: https://example.com/careers
+    enabled: false
+    priority: normal
+    tags: []

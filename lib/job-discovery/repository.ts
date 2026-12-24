@@ -95,6 +95,7 @@ export class JsonJobRepository implements JobRepository {
       title: data.title,
       ...(data.companyName ? { companyName: data.companyName } : {}),
       ...(data.location ? { location: data.location } : {}),
+      ...(data.employment_type ? { employment_type: data.employment_type } : {}),
       description: data.description,
       ...(data.userProvidedUrl ? { userProvidedUrl: { url: data.userProvidedUrl, verification: "UNVERIFIED" } } : {}),
       discoveredAt: now,

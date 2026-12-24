@@ -181,6 +181,7 @@ export const PastedJobInputSchema = z.object({
   title: z.string().trim().min(1).max(500),
   companyName: z.string().trim().max(500).optional(),
   location: z.string().trim().max(500).optional(),
+  employment_type: z.string().trim().max(200).optional(),
   description: z.string().max(200000).refine((value) => value.trim().length > 0, "Enter a job description."),
   userProvidedUrl: z.union([z.literal(""), z.string().trim().max(2000).pipe(httpUrl)]).optional(),
 }).strict();

@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { createInitialResumeDraftStore, RESUME_DRAFT_STORAGE_KEY } from "../lib/resume/persistence";
 
 const postingUrl = "https://job-boards.greenhouse.io/synthetic-e2e/jobs/1001?utm_source=e2e";
 const title = "Synthetic Imported Platform Engineer";
@@ -99,4 +101,43 @@ test("previews, reviews, saves, tailors, and records a Greenhouse URL import", a
   await expect(recorded).toContainText("Source: Imported from Greenhouse URL");
   await expect(recorded).toContainText("Import provenance");
   await expect(recorded).toContainText("Status: STARTED");
+
+  // Acceptance B and J: tailor and export the imported job, then record the confirmed submission on the same attempt.
+  await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), {
+    key: RESUME_DRAFT_STORAGE_KEY,
+    value: (() => {
+      const store = createInitialResumeDraftStore();
+      store.drafts[0]!.resume.name = "Synthetic Resume Owner";
+      store.drafts[0]!.resume.summary = "Summary written by the user.";
+      return store;
+    })(),
+  });
+  await page.goto(`/resume?jobId=${encodeURIComponent(id)}`);
+  await page.getByRole("button", { name: "Create job-specific draft" }).click();
+  await expect(page.getByLabel("Resume draft")).toHaveValue(new URL(page.url()).searchParams.get("draftId")!);
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Plain Text", exact: true }).click();
+  const exported = await readFile((await (await downloadPromise).path())!, "utf8");
+  expect(exported).toContain("Synthetic Resume Owner");
+  expect(exported).toContain("Summary written by the user.");
+  expect(exported).not.toContain("Operate TypeScript services");
+  expect(exported).not.toContain("<p>");
+
+  await page.goto("/job-discovery");
+  await page.getByRole("button", { name: "Applied", exact: true }).click();
+  const attemptCard = page.getByRole("article").filter({ hasText: id });
+  await attemptCard.getByText("Record application status", { exact: true }).click();
+  await attemptCard.getByLabel("New event").selectOption("SUBMITTED");
+  const saveEvent = attemptCard.getByRole("button", { name: "Save event" });
+  await expect(saveEvent).toBeDisabled();
+  await attemptCard.getByLabel("I confirm I actually submitted this application to the employer.").check();
+  await saveEvent.click();
+  await expect(attemptCard).toContainText("Status: SUBMITTED");
+  await page.reload();
+  await page.getByRole("button", { name: "Applied", exact: true }).click();
+  await expect(page.getByRole("article").filter({ hasText: id })).toContainText("Status: SUBMITTED");
+  const afterSubmit = await (await page.request.get("/api/applications")).json();
+  const submittedAttempt = afterSubmit.applications.find((item: { opening: { jobId: string } }) => item.opening.jobId === id);
+  expect(submittedAttempt.events.map((event: { type: string }) => event.type)).toEqual(["STARTED", "SUBMITTED"]);
+  expect(submittedAttempt.events[1]).not.toHaveProperty("occurredAt");
 });

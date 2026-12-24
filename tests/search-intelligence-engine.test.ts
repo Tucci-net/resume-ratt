@@ -52,7 +52,7 @@ describe("generic search strategy composition", () => {
     expect(searchProfile.userInput.targetIdentity).toBe(
       "Accountant / Financial Analyst",
     );
-    expect(searchProfile.terms.some((term) => /jordan/i.test(term.value))).toBe(
+    expect(searchProfile.terms.some((term) => /jordan|riley/i.test(term.value))).toBe(
       false,
     );
   });
@@ -368,19 +368,22 @@ describe("generic search strategy composition", () => {
     ).toBe(true);
   });
 
-  it("keeps Jordan-specific values out of business logic", async () => {
+  it("keeps profile-specific values out of business logic", async () => {
     const files = [
       "lib/search-intelligence/engine.ts",
       "lib/search-intelligence/query-planner.ts",
+      "lib/search-intelligence/metro-areas.ts",
       "lib/providers/recommendations.ts",
       "lib/search-preferences/model.ts",
       "lib/taxonomy/model.ts",
+      "lib/job-discovery/matching.ts",
     ];
-    const source = await Promise.all(
+    const source = (await Promise.all(
       files.map((file) => readFile(path.join(process.cwd(), file), "utf8")),
-    );
+    )).join("\n");
 
-    expect(source.join("\n")).not.toMatch(/Jordan|profile-example|97204/i);
+    expect(source).not.toMatch(/["'`]profile-[a-z0-9-]+["'`]/);
+    expect(source).not.toMatch(/["'`]\d{5}(?:-\d{4})?["'`]/);
   });
 });
 

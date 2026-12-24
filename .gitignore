@@ -7,8 +7,8 @@
 /coverage
 /test-results/
 
-# next.js
-/.next/
+# next.js build and diagnostic output (.next, .next-diagnostic-*, ...)
+/.next*/
 /out/
 
 # production
@@ -40,3 +40,25 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# Private workspace data. Real profiles, preferences, and job sources belong in
+# a private workspace outside this repository (see docs/privacy-and-workspace.md).
+# Only the synthetic example profile is public. Ignore rules are a convenience,
+# not a security boundary; `pnpm privacy:check` is the pre-commit guard.
+/profiles/*
+!/profiles/profile-example.md
+!/profiles/profile-example/
+!/profiles/profile-example-job-sources.yaml
+/resume-ratt-private/
+
+# Workspace backups and record exports
+resume-ratt-local-workspace*.json
+resume-ratt-career-library*.json
+resume-ratt-career-library*.md
+*.bundle
+
+# Temporary artifacts
+/playwright-report/
+/tmp/
+*.tmp
+*.patch

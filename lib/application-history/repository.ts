@@ -70,10 +70,14 @@ export class JsonApplicationRepository {
     type: "RETRACTION"; referencesEventId: string; reason: string;
   } | {
     type: "RESUME_SNAPSHOT_LINKED"; snapshot: z.infer<typeof ResumeSnapshotLinkSchema>;
+  } | {
+    type: "FOLLOW_UP_PLANNED"; dueAt: string; note?: string;
+  } | {
+    type: "FOLLOW_UP_DONE"; occurredAt?: string; followUpEventId?: string; note?: string;
   }): Promise<Application> {
     const recordedAt = this.now().toISOString();
     const occurredAt = input.type === "CORRECTION" ? input.replacement.occurredAt
-      : input.type === "RETRACTION" || input.type === "RESUME_SNAPSHOT_LINKED" ? undefined : input.occurredAt;
+      : input.type === "RETRACTION" || input.type === "RESUME_SNAPSHOT_LINKED" || input.type === "FOLLOW_UP_PLANNED" ? undefined : input.occurredAt;
     this.validateOccurredAt(occurredAt, recordedAt);
     const event = ApplicationEventSchema.parse({ ...input, id: randomUUID(), recordedAt });
     let updated: Application | undefined;
@@ -89,6 +93,14 @@ export class JsonApplicationRepository {
       if ((event.type === "CORRECTION" || event.type === "RETRACTION") &&
           !activeEvents(application).some((item) => item.id === event.referencesEventId)) {
         throw new ApplicationInputError("Event not found or already corrected/retracted.");
+      }
+      if (event.type === "FOLLOW_UP_DONE" && event.followUpEventId) {
+        if (!application.events.some((item) => item.type === "FOLLOW_UP_PLANNED" && item.id === event.followUpEventId)) {
+          throw new ApplicationInputError("Planned follow-up not found.");
+        }
+        if (application.events.some((item) => item.type === "FOLLOW_UP_DONE" && item.followUpEventId === event.followUpEventId)) {
+          throw new ApplicationInputError("This follow-up is already marked done.");
+        }
       }
       application.events.push(event);
       updated = ApplicationSchema.parse(application);

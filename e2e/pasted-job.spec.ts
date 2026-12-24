@@ -82,7 +82,9 @@ test("reviews and saves pasted text before tailoring the same job after reload",
   const sameJob = page.getByRole("region", { name: `Pasted job ${id}` });
   await sameJob.getByText("Record application attempt", { exact: true }).click();
   await sameJob.getByLabel("Application event").selectOption("SUBMITTED");
+  await sameJob.getByLabel("I confirm I actually submitted this application to the employer.").check();
   await sameJob.getByRole("button", { name: "Record attempt" }).click();
+  await expect(sameJob.getByLabel("I confirm I actually submitted this application to the employer.")).not.toBeChecked();
   applicationStore = await (await page.request.get("/api/applications")).json();
   const pastedAttempts = applicationStore.applications.filter((application: { opening: { jobId: string } }) =>
     application.opening.jobId === id,
@@ -143,6 +145,8 @@ test("reviews and saves pasted text before tailoring the same job after reload",
     .toISOString().slice(0, 16);
   await handoff.getByLabel("I confirm this application was submitted to the employer.").check();
   await handoff.getByLabel("Submission occurrence date").fill(localSubmissionMoment);
+  await expect(handoff.getByRole("button", { name: "Record SUBMITTED event" })).toBeDisabled();
+  await handoff.getByLabel("I confirm the submission date and time entered above.").check();
   await handoff.getByRole("button", { name: "Record SUBMITTED event" }).click();
   await expect(handoff.getByRole("status").filter({ hasText: "SUBMITTED event recorded" })).toBeVisible();
   const linkedApplications = await (await page.request.get("/api/applications")).json();

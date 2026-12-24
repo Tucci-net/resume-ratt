@@ -1,4 +1,5 @@
 import type { SearchProfile } from "../search-intelligence/model";
+import { defaultNearbyLocations, isNearbyPlace } from "../search-intelligence/metro-areas";
 import type { DiscoveryJob } from "./model";
 import { assessJobFreshness, deriveEmployerVerification, deriveVerificationDisplayState } from "./verification";
 import type { JobFreshness } from "./verification";
@@ -30,9 +31,8 @@ export function hasPhrase(text: string, phrase: string): boolean {
 export function locationFit(job: DiscoveryJob, profile: SearchProfile): JobMatch["location_fit"] {
   const location = job.location?.trim();
   if (!location) return "UNKNOWN";
-  const isPortlandProfile = profile.locationRules.preferredLocations.some((item) =>
-    normalized(item.city) === "portland" && ["oregon", "or"].includes(normalized(item.region)),
-  );
+  const nearbyLocations = profile.locationRules.nearbyLocations ??
+    defaultNearbyLocations(profile.locationRules.preferredLocations);
   // Only classify a single, recognizable city/state; multi-location postings need review.
   const cityState = /^([^,;/]+),\s*([a-zA-Z ]+)(?:,\s*(?:US|USA|United States))?$/i.exec(location);
   if (cityState) {
@@ -43,10 +43,7 @@ export function locationFit(job: DiscoveryJob, profile: SearchProfile): JobMatch
       (region === normalized(item.region) ||
         (normalized(item.region) === "oregon" && region === "or")),
     )) return "PREFERRED";
-    if (isPortlandProfile && (
-      (["hillsboro", "beaverton", "gresham", "tigard", "lake oswego", "tualatin", "milwaukie", "oregon city", "west linn"].includes(city) && ["or", "oregon"].includes(region)) ||
-      (["vancouver", "camas", "washougal"].includes(city) && ["wa", "washington"].includes(region))
-    )) return "NEARBY";
+    if (isNearbyPlace(city, region, nearbyLocations)) return "NEARBY";
     if (!hasPhrase(location, "remote") && profile.locationRules.willingToRelocate === false) {
       return "NONLOCAL_REVIEW";
     }

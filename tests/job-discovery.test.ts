@@ -256,6 +256,9 @@ describe("job discovery", () => {
     expect(matchJob(job, localProfile).location_fit).toBe("PREFERRED");
     expect(matchJob({ ...job, location: "Hillsboro, OR" }, localProfile).location_fit).toBe("NEARBY");
     expect(matchJob({ ...job, location: "Vancouver, WA" }, localProfile).location_fit).toBe("NEARBY");
+    const configuredNearby = { ...localProfile, locationRules: { ...localProfile.locationRules, nearbyLocations: [{ city: "Salem", region: "OR" }] } };
+    expect(matchJob({ ...job, location: "Salem, Oregon" }, configuredNearby).location_fit).toBe("NEARBY");
+    expect(matchJob({ ...job, location: "Hillsboro, OR" }, configuredNearby).location_fit).toBe("NONLOCAL_REVIEW");
     expect(matchJob({ ...job, location: "Madison, WI" }, localProfile).location_fit).toBe("NONLOCAL_REVIEW");
     expect(matchJob({ ...job, location: "Remote - US" }, localProfile).location_fit).toBe("REMOTE_REVIEW");
     expect(matchJob({ ...job, location: "Portland, OR; Madison, WI" }, localProfile).location_fit).toBe("UNKNOWN");

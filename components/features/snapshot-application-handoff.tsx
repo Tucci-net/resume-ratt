@@ -18,6 +18,7 @@ export function SnapshotApplicationHandoff({ jobId, snapshot }: {
   const [attemptType, setAttemptType] = useState<"STARTED" | "SUBMITTED">("STARTED");
   const [occurredAt, setOccurredAt] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [timeConfirmed, setTimeConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -77,6 +78,7 @@ export function SnapshotApplicationHandoff({ jobId, snapshot }: {
       ]);
       setSelectedId(application.id);
       setConfirmed(false);
+      setTimeConfirmed(false);
       setOccurredAt("");
       if (body.action === "create") setAttemptCreated(true);
       setNotice(success);
@@ -135,11 +137,16 @@ export function SnapshotApplicationHandoff({ jobId, snapshot }: {
         <label className="mt-2 block text-sm">
           When it was submitted (optional)
           <input aria-label="Submission occurrence date" className={`${button} ml-2`} type="datetime-local"
-            value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} />
+            value={occurredAt} onChange={(event) => { setOccurredAt(event.target.value); setTimeConfirmed(false); }} />
         </label>
-        <button type="button" className={`${button} mt-2`} disabled={busy || !confirmed}
+        {occurredAt && <label className="mt-2 flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={timeConfirmed} onChange={(event) => setTimeConfirmed(event.target.checked)} />
+          <span>I confirm the submission date and time entered above.</span>
+        </label>}
+        <button type="button" className={`${button} mt-2`} disabled={busy || !confirmed || (Boolean(occurredAt) && !timeConfirmed)}
           onClick={() => void mutate({
             action: "event", applicationId: selectedApplication.id,
+            confirmSubmitted: true, ...(occurredAt ? { confirmOccurredAt: true } : {}),
             event: { type: "SUBMITTED", ...(occurredAt ? { occurredAt: new Date(occurredAt).toISOString() } : {}) },
           }, "SUBMITTED event recorded for the selected attempt.")}>
           Record SUBMITTED event
@@ -154,6 +161,7 @@ export function SnapshotApplicationHandoff({ jobId, snapshot }: {
           onChange={(event) => {
             setAttemptType(event.target.value as "STARTED" | "SUBMITTED");
             setConfirmed(false);
+            setTimeConfirmed(false);
             setOccurredAt("");
           }}>
           <option value="STARTED">STARTED</option>
@@ -167,12 +175,17 @@ export function SnapshotApplicationHandoff({ jobId, snapshot }: {
       <label className="mt-2 block text-sm">
         When it happened (optional)
         <input aria-label="New attempt occurrence date" className={`${button} ml-2`} type="datetime-local"
-          value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} />
+          value={occurredAt} onChange={(event) => { setOccurredAt(event.target.value); setTimeConfirmed(false); }} />
       </label>
+      {attemptType === "SUBMITTED" && occurredAt && <label className="mt-2 flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={timeConfirmed} onChange={(event) => setTimeConfirmed(event.target.checked)} />
+        <span>I confirm the submission date and time entered above.</span>
+      </label>}
       <button type="button" className={`${button} mt-2`}
-        disabled={busy || attemptCreated || (attemptType === "SUBMITTED" && !confirmed)}
+        disabled={busy || attemptCreated || (attemptType === "SUBMITTED" && (!confirmed || (Boolean(occurredAt) && !timeConfirmed)))}
         onClick={() => void mutate({
           action: "create", jobId, type: attemptType,
+          ...(attemptType === "SUBMITTED" ? { confirmSubmitted: true, ...(occurredAt ? { confirmOccurredAt: true } : {}) } : {}),
           ...(occurredAt ? { occurredAt: new Date(occurredAt).toISOString() } : {}),
           resumeSnapshot: snapshotLink,
         }, `${attemptType} application attempt created and linked to this snapshot.`)}>

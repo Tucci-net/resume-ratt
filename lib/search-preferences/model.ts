@@ -63,6 +63,13 @@ export const SearchPreferencesSchema = z
           countryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
         }),
       ),
+      nearbyLocations: z.array(
+        z.object({
+          city: z.string().trim().min(1),
+          region: z.string().trim().min(1),
+          countryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
+        }),
+      ).optional(),
       willingToRelocate: z.boolean().optional(),
     }),
     compensationRules: z.object({
