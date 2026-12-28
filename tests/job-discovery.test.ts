@@ -528,7 +528,8 @@ describe("job discovery", () => {
             observation: "ACTIVE_APPLICATION_PATH",
             checkedUrl: "https://example.com/jobs/1",
           },
-        ] as any,
+          // Deliberately bypass static typing to test runtime schema rejection.
+        ] as unknown as NormalizedJob["verificationHistory"]
       };
 
       // Attempting to upsert invalid verification history should fail validation

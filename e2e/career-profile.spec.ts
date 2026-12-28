@@ -9,6 +9,20 @@ test("uses an isolated synthetic profile instead of the development default", as
   const response = await page.request.get(
     `/api/career-profiles/${PROFILE_ID}`,
   );
+  if (process.env.RESUME_RATT_E2E_PRODUCTION === "true") {
+    // Hosted builds must never serve profile files over the API.
+    expect(response.status()).toBe(501);
+    expect(await response.text()).not.toContain("Alex Morgan");
+    for (const url of [
+      `/api/career-profiles/${PROFILE_ID}?format=markdown`,
+      `/api/search-strategies/${PROFILE_ID}`,
+    ]) {
+      const refused = await page.request.get(url);
+      expect(refused.status()).toBe(501);
+      expect(await refused.text()).not.toContain("Alex Morgan");
+    }
+    return;
+  }
   expect(response.ok()).toBe(true);
   expect(await response.text()).toContain("Alex Morgan");
 });

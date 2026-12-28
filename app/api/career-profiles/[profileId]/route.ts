@@ -20,6 +20,14 @@ export async function GET(
   request: Request,
   { params }: RouteContext,
 ) {
+  // Profiles are private workspace data; hosted builds must never serve them.
+  if (process.env.NODE_ENV !== "development") {
+    return NextResponse.json(
+      { error: "Career profiles are available in local development only." },
+      { status: 501 },
+    );
+  }
+
   const { profileId } = await params;
   if (!isValidProfileId(profileId)) {
     return NextResponse.json({ error: "Career profile ID is invalid." }, { status: 400 });
